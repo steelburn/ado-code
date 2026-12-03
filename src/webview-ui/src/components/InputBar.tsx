@@ -8,6 +8,8 @@ interface SlashCommand {
   name: string;
   description: string;
   usage: string;
+  /** Offerable only in a microservices repo (see src/shared/slashCommands.ts). */
+  microservicesOnly?: boolean;
 }
 
 const SLASH_COMMANDS: SlashCommand[] = [
@@ -26,12 +28,17 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'forget',    description: 'Remove all saved notes and preferences',            usage: '/forget' },
   { name: 'generate-tasks', description: 'Generate child tasks for the active user story', usage: '/generate-tasks' },
   { name: 'new-project', description: 'Open the project creation wizard', usage: '/new-project' },
+  { name: 'new-service', description: 'Add one service to an existing microservices repo', usage: '/new-service <name> [--kind api|worker] [--dry-run]', microservicesOnly: true },
   { name: 'clear-sessions', description: 'Delete all chat sessions', usage: '/clear-sessions' },
   { name: 'skills',      description: 'Open the skill catalog to browse and manage AI skills', usage: '/skills' },
 ];
 
-function matchSlashCommands(query: string): SlashCommand[] {
-  return SLASH_COMMANDS.filter(cmd => cmd.name.startsWith(query.toLowerCase()));
+function matchSlashCommands(query: string, microservices: boolean): SlashCommand[] {
+  // A microservices-only command is not offered elsewhere: shown-and-refused
+  // reads as a bug, hidden reads as "not applicable here".
+  return SLASH_COMMANDS.filter(
+    cmd => cmd.name.startsWith(query.toLowerCase()) && (!cmd.microservicesOnly || microservices)
+  );
 }
 
 interface Props {
@@ -51,6 +58,8 @@ interface Props {
   attachedFiles?: Array<{ name: string; content: string }>;
   /** Remove an attached file by index. */
   onRemoveAttachedFile?: (index: number) => void;
+  /** The open folder is a microservices repo — gates `/new-service` above. */
+  microservices?: boolean;
 }
 
 interface ImageAttachment {
@@ -64,7 +73,7 @@ interface FileSuggestion {
   name: string;
 }
 
-export function InputBar({ mode, value, onValueChange, onSend, onStop, onClear, onModeSelect, onAddContext, onAttachFiles, loading, canAttachImages = true, attachedFiles = [], onRemoveAttachedFile }: Props) {
+export function InputBar({ mode, value, onValueChange, onSend, onStop, onClear, onModeSelect, onAddContext, onAttachFiles, loading, canAttachImages = true, attachedFiles = [], onRemoveAttachedFile, microservices = false }: Props) {
   const [showConfirm, setShowConfirm] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [isFocused, setIsFocused] = useState(false);
@@ -200,11 +209,11 @@ export function InputBar({ mode, value, onValueChange, onSend, onStop, onClear, 
     if (query.includes(' ')) { setShowSlashDropdown(false); return; }
     setSlashQuery(query);
     setSlashStartPos(slashIndex);
-    const matches = matchSlashCommands(query);
+    const matches = matchSlashCommands(query, microservices);
     setSlashMatches(matches);
     setSlashActiveIndex(0);
     setShowSlashDropdown(matches.length > 0);
-  }, []);
+  }, [microservices]);
 
   // Close slash dropdown on outside click
   useEffect(() => {

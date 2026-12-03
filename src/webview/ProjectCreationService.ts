@@ -3796,6 +3796,23 @@ ${securityEnvLines().join('\n')}`
   }
 
   /**
+   * True when `root` is a microservices repo — the same rule `addService()`
+   * applies before it appends anything: a `services/` folder holding at least
+   * one service directory. The chat autocomplete uses it to decide whether
+   * `/new-service` is offerable at all, so an ordinary repo never sees a
+   * command whose only possible answer is "open a microservices repo first".
+   */
+  isMicroservicesWorkspace(root: string): boolean {
+    try {
+      return fs
+        .readdirSync(path.join(root, 'services'), { withFileTypes: true })
+        .some(entry => entry.isDirectory() && !entry.name.startsWith('.'));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Add one service to an existing microservices repo — the single
    * implementation behind `/new-service`, the palette command and the
    * `add_service` tool.

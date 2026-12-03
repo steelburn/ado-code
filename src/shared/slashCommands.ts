@@ -12,6 +12,12 @@ export interface SlashCommand {
   usage: string;
   /** Whether the command requires arguments after the name */
   requiresArgs: boolean;
+  /**
+   * Offerable only in a microservices repo. The autocomplete hides it
+   * elsewhere — there is nothing for it to grow — while a typed one still
+   * reaches the host, which explains itself instead of "unknown command".
+   */
+  microservicesOnly?: boolean;
 }
 
 /**
@@ -34,10 +40,26 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'goal',      description: 'Set this chat session\'s goal, shown at the top of the To-do view (no arguments = edit the current one, --clear = remove it)',  usage: '/goal <objective>',  requiresArgs: false },
   { name: 'forget',    description: 'Remove all saved notes and preferences',                     usage: '/forget',             requiresArgs: false },
   { name: 'new-project', description: 'Open the project creation wizard',                         usage: '/new-project',         requiresArgs: false },
-  { name: 'new-service', description: 'Add one service to an existing microservices repo (append-only)', usage: '/new-service <name> [--kind api|worker] [--dry-run]', requiresArgs: true },
+  { name: 'new-service', description: 'Add one service to an existing microservices repo (append-only)', usage: '/new-service <name> [--kind api|worker] [--dry-run]', requiresArgs: true, microservicesOnly: true },
   { name: 'clear-sessions', description: 'Delete all chat sessions and start completely fresh', usage: '/clear-sessions', requiresArgs: false },
   { name: 'skills',      description: 'Open the skill catalog to browse and manage AI skills',    usage: '/skills',              requiresArgs: false },
 ];
+
+/** What the caller knows about the workspace — decides which commands fit. */
+export interface SlashCommandContext {
+  /** True when the open repo is a microservices one (`services/` + marker). */
+  microservices?: boolean;
+}
+
+/**
+ * The commands worth offering for `ctx`. A command whose precondition the
+ * workspace does not meet is dropped rather than shown and then refused — the
+ * webview autocomplete and `/help` both go through here, so the two cannot
+ * drift apart.
+ */
+export function availableSlashCommands(ctx: SlashCommandContext = {}): SlashCommand[] {
+  return SLASH_COMMANDS.filter(cmd => !cmd.microservicesOnly || ctx.microservices === true);
+}
 
 /**
  * Parse a raw user message into a structured slash command invocation.

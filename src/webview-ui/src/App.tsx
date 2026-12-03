@@ -50,6 +50,8 @@ interface SanitizedConfig {
   adoConnectionConfigured?: boolean;
   modelCapabilities?: { vision: boolean; tools: boolean };
   isEditor?: boolean;
+  /** The open folder is a microservices repo — gates `/new-service` in the autocomplete. */
+  microservices?: boolean;
   /** Default behavior when the user sends a message while the AI is processing. */
   chatInputWhileBusy?: 'steer' | 'queue';
   /** Item 5: chat density mirrored from the host setting (comfortable | compact | answers-only). */
@@ -1697,6 +1699,7 @@ function App() {
         canAttachImages={config.modelCapabilities?.vision ?? true}
         attachedFiles={attachedFiles}
         onRemoveAttachedFile={(index) => setAttachedFiles(prev => prev.filter((_, i) => i !== index))}
+        microservices={config?.microservices === true}
       />
       {config.configured && config.modelCapabilities && !config.modelCapabilities.tools && (
         <div className="model-capability-warning" title="Tool calling unavailable for the active model">

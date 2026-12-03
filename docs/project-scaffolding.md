@@ -582,6 +582,22 @@ space, the stack mapping and both regressions. `php` and `dotnet` stay shared la
 deprecated `php` alias and the two .NET templates reuse them) rather than becoming an id
 space of their own.
 
+### 13.5 Autocomplete visibility (microservices only)
+
+The command is offered in the chat autocomplete only where it can work. The single gate is
+`availableSlashCommands(ctx)` in `src/shared/slashCommands.ts`: it drops every command flagged
+`microservicesOnly` (today exactly `/new-service`) unless `ctx.microservices` is true, and both
+the webview dropdown and `/help` read it, so the two lists cannot drift apart.
+
+* The flag the dropdown gates on travels in the webview config (`microservices`), computed by
+  `ChatViewProvider.isMicroservicesWorkspace()` → `ProjectCreationService.isMicroservicesWorkspace()`,
+  which applies the same rule `addService()` does: a `services/` folder holding at least one
+  service directory.
+* It is re-broadcast on `onDidChangeWorkspaceFolders` and after a project is created, so opening
+  or scaffolding a monorepo updates the dropdown without reloading the view.
+* Hiding is a UI decision, not a parser one: a typed `/new-service` still reaches the handler and
+  gets the §13.2 refusal with the next step, never "unknown command".
+
 ---
 
 ## 14. Standard alignment — ZEN Engineering Handbook

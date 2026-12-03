@@ -2,6 +2,19 @@
 
 All notable changes to ADO Code will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **`/new-service` now shows up in the chat autocomplete — in microservices repos.** The command
+  worked when typed but the webview's mirrored command list never carried it, so it was
+  undiscoverable. It is listed there now, and gated: `availableSlashCommands()` in
+  `src/shared/slashCommands.ts` drops commands flagged `microservicesOnly` unless the open folder
+  is a microservices repo (a `services/` folder with at least one service in it), so an ordinary
+  repo never offers a command whose only possible answer is "open a microservices repo first".
+  The flag rides in the webview config and is re-broadcast when the workspace folder changes or a
+  project is created; `/help` reads the same filter. A typed `/new-service` outside a monorepo
+  still gets the explanation instead of "unknown command".
+
 ## [0.8.8] - 2026-11-19
 
 ### Added

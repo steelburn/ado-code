@@ -47,7 +47,7 @@ import { AgentRunner } from '../agents/AgentRunner';
 import type { AgentRun } from '../agents/types';
 import { getMergeConflicts } from '../git/mergeConflicts';
 import { buildCompletionEntry } from '../changelog/ChangelogService';
-import { parseSlashCommand, SLASH_COMMANDS } from '../shared/slashCommands';
+import { availableSlashCommands, parseSlashCommand, SLASH_COMMANDS } from '../shared/slashCommands';
 import { describeAddServiceResult } from '../shared/addServiceReport';
 import { truncateConsentArgs } from '../shared/consentPreview';
 import { parseChoicePrompt, detectChoicePrompt, parseChoiceFence, stripChoiceFence } from '../llm/parseChoicePrompt';
@@ -806,6 +806,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     private readonly _context: vscode.ExtensionContext,
     private readonly onItemsFetched?: (items: any[], currentUser?: string) => void
   ) {
+    // Opening or swapping the workspace folder changes what the chat can offer
+    // (`/new-service`), and that gate rides on the config — re-broadcast it
+    // instead of waiting for the next settings save.
+    this._context.subscriptions.push(
+      vscode.workspace.onDidChangeWorkspaceFolders(() => this.postConfig())
+    );
     // Restore the last-used tree mode (My / All / Unassigned), if any.
     const stored = this._context.workspaceState?.get<string>('adoCode.workItemsMode');
     if (stored === 'mine' || stored === 'all' || stored === 'unassigned') {
@@ -3161,6 +3167,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
               vscode.window.showInformationMessage(
                 `ADO Code: project "${request.projectName}" created at ${projectResult.path}${adoNote}`
               );
+              // A freshly scaffolded monorepo should offer `/new-service` right
+              // away; the gate lives in the config the webview already holds.
+              this.postConfig();
             }
             break;
           }
@@ -3871,6 +3880,14 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  /**
+   * Is the open folder a microservices repo? False for a folder-less window.
+   */
+  private isMicroservicesWorkspace(): boolean {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    return !!root && this.services.projectCreation.isMicroservicesWorkspace(root);
+  }
+
   private _buildConfig(isEditor: boolean = false) {
     const s = getSettings();
     const active = getActiveOrg(this._context, s);
@@ -3901,6 +3918,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       // user override > LIVE gateway hints (cached from the last /models
       // fetch — OpenRouter and Ollama expose them) > id heuristic.
       modelCapabilities: getModelCapabilities(s.llmModel, this.liveHintsFor(s.llmModel), s.llmCapabilityOverrides),
+      // The chat autocomplete hides `/new-service` unless the repo can grow one.
+      microservices: this.isMicroservicesWorkspace(),
       isEditor,
     };
   }
@@ -6766,7 +6785,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         const workItemCmds = SLASH_COMMANDS.filter(c => ['status', 'comment', 'pick', 'assign', 'undo', 'generate-tasks'].includes(c.name));
         const chatCmds = SLASH_COMMANDS.filter(c => ['clear', 'clear-sessions', 'resume', 'mode'].includes(c.name));
         const aiCmds = SLASH_COMMANDS.filter(c => ['delegate', 'remember', 'forget', 'goal'].includes(c.name));
-        const otherCmds = SLASH_COMMANDS.filter(c => ['help', 'new-project', 'skills'].includes(c.name));
+        const microservices = this.isMicroservicesWorkspace();
+        const otherCmds = availableSlashCommands({ microservices }).filter(c =>
+          ['help', 'new-project', 'new-service', 'skills'].includes(c.name)
+        );
 
         const fmt = (cmds: typeof SLASH_COMMANDS) =>
           cmds.map(c => `\`${c.usage}\`\n_${c.description}_`).join('\n\n');
