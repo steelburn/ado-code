@@ -647,6 +647,30 @@
         "title": "Mark as Completed",
         "icon": "$(check)",
         "category": "ADO Code"
+      },
+      {
+        "command": "adoCode.enter.signIn",
+        "title": "Sign in to enter.ne1.dev",
+        "icon": "$(account)",
+        "category": "ADO Code"
+      },
+      {
+        "command": "adoCode.enter.showUsage",
+        "title": "Show enter.ne1.dev Spend",
+        "icon": "$(graph)",
+        "category": "ADO Code"
+      },
+      {
+        "command": "adoCode.enter.regenerateKey",
+        "title": "Regenerate enter.ne1.dev API Key",
+        "icon": "$(refresh)",
+        "category": "ADO Code"
+      },
+      {
+        "command": "adoCode.enter.signOut",
+        "title": "Sign out of enter.ne1.dev",
+        "icon": "$(sign-out)",
+        "category": "ADO Code"
       }
     ],
     "keybindings": [
@@ -1262,6 +1286,12 @@
           "default": "",
           "description": "Azure DevOps Personal Access Token",
           "format": "password"
+        },
+        "adoCode.enter.portalUrl": {
+          "type": "string",
+          "default": "https://enter.ne1.dev",
+          "scope": "window",
+          "description": "enter.ne1.dev portal origin. The \"Sign in to enter.ne1.dev\" command uses it to sign in with your org credentials and fill llmProvider/llmApiUrl/llmApiKey/llmModel from your portal key; \"Show enter.ne1.dev Spend\" reads your usage from the same portal."
         },
         "adoCode.llmProvider": {
           "type": "string",

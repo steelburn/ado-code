@@ -52,6 +52,13 @@ import { describeAddServiceResult } from '../shared/addServiceReport';
 import { truncateConsentArgs } from '../shared/consentPreview';
 import { parseChoicePrompt, detectChoicePrompt, parseChoiceFence, stripChoiceFence } from '../llm/parseChoicePrompt';
 import { DOT_ADO_CODE, IGNORE_DISMISS_KEY, ensureEntryInIgnoreFile, missingIgnoreTargets } from '../services/ignoreFiles';
+import { enterSettingsPort, portalBaseUrl } from '../portal/EnterPortalCommands';
+import {
+  describeEnterPortalError,
+  EnterPortalService,
+  pickAppliedModel,
+} from '../portal/EnterPortalService';
+import type { EnterPortalRequestMessage } from '../shared/enterPortal';
 import { AgentSummaryPanel } from './AgentSummaryPanel';
 import { CHAT_EDITOR_VIEW_TYPE } from './chatEditorSerializer';
 import { DraftQueuePage } from './draftQueuePage';
@@ -798,6 +805,96 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     void this.services.outcomes.record(record);
   }
 
+  /**
+   * Built per call so a changed `adoCode.enter.portalUrl` is picked up on the
+   * next request without restarting the extension host.
+   */
+  private enterPortalService(): EnterPortalService {
+    return new EnterPortalService({
+      secrets: {
+        get: async key => this._context.secrets.get(key),
+        store: async (key, value) => {
+          await this._context.secrets.store(key, value);
+        },
+        delete: async key => {
+          await this._context.secrets.delete(key);
+        },
+      },
+      logger,
+      settings: enterSettingsPort(),
+      portalBaseUrl,
+    });
+  }
+
+  /**
+   * enter.ne1.dev portal requests from the Setup Wizard and the Configuration
+   * page. Every answer is an `enterPortalResult` of the same shape — success or
+   * failure — and always carries the CURRENT status, so a surface never keeps
+   * rendering a "signed in" badge after its cookie was rejected.
+   */
+  private async handleEnterPortal(message: EnterPortalRequestMessage): Promise<void> {
+    const service = this.enterPortalService();
+    const reply = async (payload: { ok: boolean; error?: string; credentials?: unknown; usage?: unknown }) => {
+      this.postMessage({
+        type: 'enterPortalResult',
+        request: message.request,
+        requestId: message.requestId,
+        ...payload,
+        status: await service.status(),
+      });
+    };
+
+    try {
+      switch (message.request) {
+        case 'status': {
+          await reply({ ok: true });
+          return;
+        }
+        case 'signIn': {
+          const email = message.email?.trim() ?? '';
+          if (!email || !message.password) {
+            await reply({ ok: false, error: 'Email and password are required.' });
+            return;
+          }
+          const outcome = await service.signIn(email, message.password);
+          // The wizard fills its own form and saves on "Save & Continue"; the
+          // Configuration page asks for the settings write to happen now.
+          if (message.apply) {
+            const model = pickAppliedModel(
+              message.model || service.currentModel(),
+              outcome.credentials.models,
+            );
+            await service.applyCredentials(outcome.credentials, model);
+            this.postMessage({ type: 'fullConfig', config: this._allSettings() });
+          }
+          await reply({ ok: true, credentials: outcome.credentials });
+          return;
+        }
+        case 'signOut': {
+          await service.signOut();
+          await reply({ ok: true });
+          return;
+        }
+        case 'usage': {
+          await reply({ ok: true, usage: await service.usage() });
+          return;
+        }
+        case 'regenerate': {
+          const rotated = await service.regenerate();
+          this.postMessage({ type: 'fullConfig', config: this._allSettings() });
+          await reply({ ok: true, credentials: { key: rotated.key, expiresAt: rotated.expiresAt } });
+          return;
+        }
+        default:
+          await reply({ ok: false, error: `Unknown enter.ne1.dev request: ${String(message.request)}` });
+          return;
+      }
+    } catch (err) {
+      logger.error('enter.ne1.dev request failed', describeEnterPortalError(err));
+      await reply({ ok: false, error: describeEnterPortalError(err) });
+    }
+  }
+
   constructor(
     private readonly _extensionUri: vscode.Uri,
     private readonly services: Services,
@@ -809,7 +906,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     // Opening or swapping the workspace folder changes what the chat can offer
     // (`/new-service`), and that gate rides on the config — re-broadcast it
     // instead of waiting for the next settings save.
-    this._context.subscriptions.push(
+    // Optional chain: unit tests build the provider over a bare context stub, and a
+    // missing subscriptions array must not stop the constructor.
+    this._context.subscriptions?.push(
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.postConfig())
     );
     // Restore the last-used tree mode (My / All / Unassigned), if any.
@@ -2300,6 +2399,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
             break;
           case 'getFullConfig':
             this.postMessage({ type: 'fullConfig', config: this._allSettings() });
+            break;
+          case 'enterPortal':
+            await this.handleEnterPortal(message);
             break;
           case 'saveConfig': {
             // Apply each setting to VS Code configuration. Per-key try/catch:

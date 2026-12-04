@@ -19,6 +19,9 @@ export interface ConfigSection {
   /** Render the Remote Oversight action buttons (Show QR / Copy URL) under
    *  this section — the settings rows alone cannot reach the console URL. */
   showRemoteActions?: boolean;
+  /** Render the enter.ne1.dev sign-in card under this section: the LLM
+   *  endpoint/key/model can come from the org portal instead of being typed. */
+  showEnterPortal?: boolean;
 }
 
 export interface ConfigCategory {
@@ -82,6 +85,7 @@ export const CATEGORIES: ConfigCategory[] = [
       },
       {
         title: 'LLM Provider',
+        showEnterPortal: true,
         showModelFetcher: true,
         showModelCapabilities: true,
         icon: '🤖',
@@ -90,6 +94,7 @@ export const CATEGORIES: ConfigCategory[] = [
           { key: 'llmApiUrl', label: 'API URL', type: 'string', description: 'LLM API base URL', placeholder: 'https://api.openai.com/v1' },
           { key: 'llmApiKey', label: 'API Key', type: 'password', description: 'LLM API key', placeholder: 'sk-...' },
           { key: 'llmModel', label: 'Model', type: 'model', description: 'Model name (used for all modes)', placeholder: 'gpt-4o' },
+          { key: 'enter.portalUrl', label: 'enter.ne1.dev Portal URL', type: 'string', description: 'Portal origin the sign-in card talks to — change it for a staging or self-hosted copy', placeholder: 'https://enter.ne1.dev' },
         ],
       },
     ],

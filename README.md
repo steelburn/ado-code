@@ -6,6 +6,10 @@ AI coding assistant with Azure DevOps work item integration for VS Code.
 
 - Fetch work items from Azure DevOps in one tree view with a mode toggle — My Work Items / All Work Items / Unassigned — rendered as a real hierarchy (Epic → Feature → User Story → Task)
 - AI chat assistant with OpenAI-compatible and Anthropic-compatible LLM support
+- **enter.ne1.dev portal sign-in**: `ADO Code: Sign in to enter.ne1.dev` takes your org
+  credentials, uses the portal's RSA-OAEP envelope, and fills in the endpoint, API key and
+  model from your portal key; `ADO Code: Show enter.ne1.dev Spend` reads your usage.
+  See [docs/enter-portal.md](docs/enter-portal.md)
 a review gate that inspects the turn’s own diff before accepting a clean finish, and a bounded read-only `explore_codebase` subagent for search-heavy questions
 - Git-based task workflow: auto-create branch on pickup, update CHANGELOG.md on completion
 - **Remote Agent Oversight**: a phone-sized console mirrors agent runs off this machine — status bar toggle, QR code for the resolved URL, optional cloudflared/custom tunnel. See [docs/remote.md](docs/remote.md)

@@ -6,6 +6,7 @@ import './config/styles.css';
 import { CATEGORIES, ADVANCED_CATEGORY, MODE_ROWS } from '../../../config/catalog';
 import type { ConfigCategory } from '../../../config/catalog';
 import { ModelFetcher } from './config/model/ModelFetcher';
+import { EnterPortalCard } from './config/EnterPortalCard';
 import { ModelCapabilitiesLine } from './config/model/ModelCapabilitiesLine';
 import { ModeModelConfig } from './config/model/ModeModelConfig';
 import { SettingField } from './config/renderers';
@@ -283,6 +284,9 @@ export function ConfigurationPage({ onBack, onFetchModels, models, modelsLoading
                   />
                 </div>
               ))}
+              {section.showEnterPortal && (
+                <EnterPortalCard surface="settings" currentModel={typeof config.llmModel === 'string' ? config.llmModel : ''} />
+              )}
               {section.showModelFetcher && (
                 <ModelFetcher
                   config={config}

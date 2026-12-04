@@ -10,6 +10,7 @@ import { DependencyReport } from './projectDependencies';
 import { ChatDensity } from './chatDensity';
 import { SessionRunInfo } from './sessionRun';
 import { Skill, SkillExecutionRequest, SkillExecutionResult } from './skillTypes';
+import type { EnterPortalRequestMessage, EnterPortalResultMessage } from './enterPortal';
 import { DraftPatch, WorkItemDraftSnapshot } from './draftQueue';
 
 /** A tool call surfaced by the agentic loop — live (running → completed) or
@@ -163,10 +164,14 @@ export type WebviewToExtensionMessage =
   | { type: 'draftQueueGet' }
   // Row checkboxes are view state, not draft state: the webview reports them
   // and the host persists them so a reload restores the review selection.
-  | { type: 'draftQueueSelection'; ids: string[] };
+  | { type: 'draftQueueSelection'; ids: string[] }
+  // enter.ne1.dev LLM portal (Setup Wizard + Configuration page)
+  | EnterPortalRequestMessage;
 
 // Messages from Extension Host → Webview
 export type ExtensionToWebviewMessage =
+  // Reply to EnterPortalRequestMessage — same shape for success and failure.
+  | EnterPortalResultMessage
   // Reply to `exportDocumentation` — success and failure share this shape,
   // so the UI has exactly one place to handle an export outcome.
   | { type: 'documentationExportPayload'; requestId: string; payload: DocumentationExportPayload }

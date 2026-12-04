@@ -5,6 +5,16 @@ All notable changes to ADO Code will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **enter.ne1.dev LLM portal integration.** Four commands — `Sign in to enter.ne1.dev`,
+  `Show enter.ne1.dev Spend`, `Regenerate enter.ne1.dev API Key`, `Sign out of enter.ne1.dev` — turn the org's LiteLLM self-service portal into the credential source
+  for the chat: sign-in sends the password as an RSA-OAEP/SHA-256 `passwordCipher`
+  (`/api/login-key`), stores the session cookie in SecretStorage, then provisions
+  `adoCode.llmProvider` / `llmApiUrl` / `llmApiKey` / `llmModel` from `/api/me/key` and
+  `/api/me/models`. Spend comes from `/api/me/usage`; rotation calls
+  `/api/session/regenerate` and rewrites `llmApiKey`. New setting:
+  `adoCode.enter.portalUrl`. Sign-in is available from the Setup Wizard (fills the form,
+  committed by *Save & Continue*) and from the Configuration page's *LLM Provider* section
+  (writes the settings immediately), not only from the palette. See [docs/enter-portal.md](docs/enter-portal.md)
 - **`/new-service` now shows up in the chat autocomplete — in microservices repos.** The command
   worked when typed but the webview's mirrored command list never carried it, so it was
   undiscoverable. It is listed there now, and gated: `availableSlashCommands()` in

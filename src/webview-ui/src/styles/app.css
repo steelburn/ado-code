@@ -2758,3 +2758,171 @@ code {
 .startup-pending-button:hover {
   background: var(--vscode-button-secondaryHoverBackground);
 }
+
+/* ── enter.ne1.dev portal card (Setup Wizard + Configuration page) ─────────
+   Shared by both surfaces, so it lives in the global sheet rather than in the
+   Configuration page's own styles.css (which the wizard never loads). */
+.enter-portal-card {
+  border: 1px solid var(--vscode-panel-border);
+  border-left: 3px solid var(--vscode-focusBorder);
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 16px;
+  background: var(--vscode-editor-background);
+}
+
+.enter-portal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.enter-portal-title {
+  font-weight: 600;
+  font-size: 0.95em;
+}
+
+.enter-portal-badge {
+  font-size: 0.78em;
+  padding: 2px 7px;
+  border-radius: 10px;
+  border: 1px solid var(--vscode-panel-border);
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+}
+
+.enter-portal-badge.is-on {
+  color: var(--vscode-testing-iconPassed, var(--vscode-charts-green, inherit));
+  border-color: currentColor;
+}
+
+.enter-portal-desc {
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 10px;
+  line-height: 1.45;
+}
+
+.enter-portal-desc a {
+  color: var(--vscode-textLink-foreground);
+  text-decoration: none;
+}
+
+.enter-portal-form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.enter-portal-form .form-input {
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+
+.enter-portal-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.enter-portal-btn {
+  font-size: 0.85em;
+  padding: 5px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 1px solid var(--vscode-button-border, var(--vscode-panel-border));
+  background: var(--vscode-button-secondaryBackground, transparent);
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  white-space: nowrap;
+}
+
+.enter-portal-btn:hover:not(:disabled) {
+  background: var(--vscode-button-secondaryHoverBackground, var(--vscode-toolbar-hoverBackground));
+}
+
+.enter-portal-btn.is-primary {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  border-color: var(--vscode-button-background);
+}
+
+.enter-portal-btn.is-primary:hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground);
+}
+
+.enter-portal-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.enter-portal-error,
+.enter-portal-notice {
+  margin-top: 10px;
+  font-size: 0.84em;
+  line-height: 1.45;
+}
+
+.enter-portal-error {
+  color: var(--vscode-errorForeground);
+}
+
+.enter-portal-notice {
+  color: var(--vscode-descriptionForeground);
+}
+
+.enter-portal-usage {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--vscode-panel-border);
+  font-size: 0.84em;
+}
+
+.enter-portal-usage-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--vscode-descriptionForeground);
+}
+
+.enter-portal-usage-head strong {
+  font-size: 1.15em;
+  color: var(--vscode-foreground);
+}
+
+.enter-portal-usage-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.enter-portal-usage-list li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.enter-portal-usage-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.enter-portal-usage-dim,
+.enter-portal-usage-empty {
+  color: var(--vscode-descriptionForeground);
+}
+
+.enter-portal-link {
+  margin-left: auto;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--vscode-textLink-foreground);
+  font-size: 0.95em;
+}

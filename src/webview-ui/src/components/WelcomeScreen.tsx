@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { EnterPortalCard, modelForCredentials } from './config/EnterPortalCard';
 
 interface Props {
   config: {
@@ -219,6 +220,23 @@ export function WelcomeScreen({ config, onSave, onValidateAdo, adoValidating, ad
       {/* LLM Provider comes FIRST — it's the only required step. */}
       <div className="welcome-card">
         <h2>LLM Provider</h2>
+
+        {/* enter.ne1.dev: fill endpoint/key/model from the portal instead of
+            copying them out of a browser tab. The host stores the session; the
+            form still saves through "Save & Continue" like any typed value. */}
+        <EnterPortalCard
+          surface="wizard"
+          currentModel={form.llmModel}
+          onSignedIn={credentials => {
+            update('llmProvider', 'openai');
+            update('llmApiUrl', credentials.endpoint);
+            update('llmApiKey', credentials.key);
+            const model = modelForCredentials(credentials, form.llmModel);
+            if (model) {
+              update('llmModel', model);
+            }
+          }}
+        />
 
         <div className="form-group">
           <label className="form-label">Provider</label>

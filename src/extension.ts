@@ -50,6 +50,7 @@ import { resolveRemoteUrl } from './remote/remoteUrl';
 import { isOnPath, sharedShellEnv } from './shared/shellEnv';
 import { serviceNameError } from './shared/serviceScaffold';
 import { logger } from './services/logger';
+import { registerEnterPortalCommands } from './portal/EnterPortalCommands';
 import { showTurnOutcomesCommand } from './services/metrics/turnOutcomeCommand';
 import {
   changelogAnnouncement,
@@ -2438,6 +2439,22 @@ context.subscriptions.push(remoteControl, { dispose: () => remoteQrPanel.dispose
         vscode.window.showErrorMessage(`ADO Code: Failed to read file: ${err instanceof Error ? err.message : err}`);
       }
     })
+  );
+
+  // ── enter.ne1.dev LLM portal: sign in, provision key/endpoint, read spend
+  context.subscriptions.push(
+    ...registerEnterPortalCommands({
+      secrets: {
+        get: async key => context.secrets.get(key),
+        store: async (key, value) => {
+          await context.secrets.store(key, value);
+        },
+        delete: async key => {
+          await context.secrets.delete(key);
+        },
+      },
+      logger,
+    }),
   );
 
   // Keep services in sync with settings / workspace changes

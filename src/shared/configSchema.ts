@@ -81,6 +81,7 @@ export const CONFIG_SETTING_KEYS = [
   'chat.showToolCalls',
   'llm.useNativeTokenCounting',
   'skillRegistryUrls',
+  'enter.portalUrl',
 ] as const;
 
 export type ConfigSettingKey = (typeof CONFIG_SETTING_KEYS)[number];
