@@ -433,6 +433,30 @@ async function runHost(extensionRoot, tmpRoot) {
   }
 }
 
+/**
+ * Best-effort removal of the temp extraction.
+ *
+ * Windows keeps handles on the extracted folder for a moment after the Electron
+ * host exits (and Defender scans the freshly written files), so an immediate
+ * rmSync throws EPERM/EBUSY even when every assertion passed. A leftover folder
+ * in %TEMP% is not a release gate: retry, then warn. Never let cleanup turn a
+ * PASS into a crash — the report below has not been printed yet.
+ */
+async function removeTempDir(dir) {
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+      return;
+    } catch (error) {
+      if (attempt === 6) {
+        console.warn(`\nwarning: left the temp folder behind — ${dir} (${(error && error.code) || 'unknown'})`);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+}
+
 // ---------------------------------------------------------------------- main
 
 async function main() {
@@ -461,7 +485,7 @@ async function main() {
     check('smoke run completed', false, error instanceof Error ? error.message : String(error));
   } finally {
     if (options.keep) console.log(`\nKept temp folder: ${tmpRoot}`);
-    else fs.rmSync(tmpRoot, { recursive: true, force: true });
+    else await removeTempDir(tmpRoot);
   }
 
   // Report. Section rows are markers, not assertions.
