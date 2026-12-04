@@ -154,7 +154,10 @@ function wrappedBulletTails(lines: string[]): string[][] {
       last = line;
     }
     if (last) {
-      const tail = words(last).slice(-5);
+      // A markdown link renders as its label only, so drop the `](url)` half
+      // before tokenising — otherwise a bullet that ends in a link can never
+      // match, no matter what the renderer does.
+      const tail = words(last.replace(/\]\([^)]*\)/g, ' ').replace(/[[\]]/g, ' ')).slice(-5);
       if (tail.length >= 4) tails.push(tail);
     }
     i = j - 1;
