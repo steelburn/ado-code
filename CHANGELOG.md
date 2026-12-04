@@ -2,7 +2,7 @@
 
 All notable changes to ADO Code will be documented in this file.
 
-## [Unreleased]
+## [0.8.9] - 2026-12-04
 
 ### Added
 - **enter.ne1.dev LLM portal integration.** Four commands — `Sign in to enter.ne1.dev`,
