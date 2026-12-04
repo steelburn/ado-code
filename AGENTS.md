@@ -83,6 +83,7 @@ Cheap by default; the Electron host is the exception, not the routine gate.
 - while iterating: `npm run test:changed` — only the suites the diff touches (`--dry-run` lists them, `--grep <name>` narrows further)
 - before commit: `npm test` — all 132 suites headlessly under scripts/vscode-stub.js: 2049 tests, ~95s, ONE line of output when green, failure block capped at 12k chars
 - before a PR, or where the real vscode API is the thing under test: `npm run test:host` (minutes, GUI, very noisy). The stub is permissive, so this is the only check that catches a vacuous pass — which is why it stays available, not why it stays routine.
+- after packaging, before shipping a .vsix: `npm run smoke:vsix` — payload assertions take ~1s; the default also boots the *extracted artifact* in a real host (~2.5 min) to check it activates, registers the portal commands and ships its webview bundle. `--no-host` for the cheap pass, `--keep` to inspect the temp extraction.
 - A red run prints the failing tests only. Read that block; do not re-run the whole suite to "see" a failure.
 - Global blast radius (package.json, tsconfig.json, scripts/, src/shared/, src/webview-ui/, src/test/) always escalates `--changed` to the full suite — by design, not a bug
 
