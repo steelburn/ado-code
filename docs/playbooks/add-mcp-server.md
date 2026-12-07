@@ -29,23 +29,149 @@ The simplest way — add the server to `settings.json`:
 }
 ```
 
+### Transports
+
+| `type` | What it does | Required fields |
+| --- | --- | --- |
+| `stdio` (default when `command` is set) | Spawns a local process and speaks JSON-RPC over stdin/stdout | `command`, optional `args` / `env` |
+| `http` (default when `url` is set) | Streamable HTTP — one POST per JSON-RPC message, reply as JSON or SSE; `https://` endpoints use TLS automatically | `url`, optional `headers` |
+| `sse` | Legacy HTTP+SSE — a long-lived event stream plus POSTs to the endpoint the server advertises | `url`, optional `headers` |
+
+### Remote server over HTTP/HTTPS
+
+Remote MCP servers need no bridge process. Point the entry at the endpoint and
+add whatever auth headers the server expects:
+
+```json
+{
+  "adoCode.mcp.servers": [
+    {
+      "name": "remote",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer <token>"
+      },
+      "timeout": 30000
+    }
+  ]
+}
+```
+
+Set `"type": "sse"` for servers that only implement the older HTTP+SSE transport, and
+`"type": "stdio"` to force a local process even when a `url` is present. The settings
+page editor offers the same three transports.
+
+### OAuth-protected server (OAuth 2.1)
+
+Servers that issue no static token — OutSystems MCP and anything else built on the
+MCP authorization spec — work natively. Do **not** paste a token or add a bridge:
+
+```json
+{
+  "adoCode.mcp.servers": [
+    { "name": "outsystems", "url": "https://<my-tenant>/mcp", "type": "http" }
+  ]
+}
+```
+
+The first request answers `401` with a `WWW-Authenticate` challenge, and the client
+then runs the whole flow by itself:
+
+1. **Discovery** — protected-resource metadata (RFC 9728) from the challenge's
+   `resource_metadata` URL, else `/.well-known/oauth-protected-resource<path>` on the
+   endpoint origin; when the server publishes none, the endpoint origin is used as the
+   authorization server.
+2. **AS metadata** — RFC 8414 / OIDC discovery for the authorize, token and (optional)
+   registration endpoints.
+3. **Dynamic registration** (RFC 7591) — registers as a native client whose only
+   redirect URI is a loopback listener on `http://127.0.0.1:<port>/callback`
+   (RFC 8252). The loopback port is bound *before* registration, so the registered URI
+   is exact.
+4. **PKCE sign-in** — the browser opens at the authorization endpoint with an S256
+   challenge over a fresh verifier, a `state` nonce and the RFC 8707 `resource`
+   indicator; the callback is validated against `state` before the code is used.
+5. **Token exchange** — the code is exchanged at the token endpoint (client auth per the
+   registered `token_endpoint_auth_method`), and the tokens go into VS Code **secret
+   storage**, not into settings.
+6. **Refresh** — expiring tokens are refreshed with the refresh token; a `401` triggers
+   a refresh first, and only a refused refresh falls back to the browser.
+
+Registration and tokens survive a reload, so the browser is needed once per server. The
+sign-in runs in a cancellable progress notification (5-minute limit).
+
+Optional `oauth` overrides:
+
+| Field | Use it when |
+| --- | --- |
+| `clientId` / `clientSecret` | The server has no dynamic registration and hands you a client |
+| `scopes` | You want a subset of the advertised `scopes_supported` |
+| `callbackPort` | Only one loopback port is allowed through a firewall |
+| `disabled` | You authenticate with a static `headers.Authorization` instead |
+
+A static `headers.Authorization` always wins — it is sent verbatim and disables the
+flow. Sign out with **ADO Code: Sign Out of MCP Server** (Status Panel context menu or
+command palette): the tokens are deleted, the client registration is kept.
+
+If the flow cannot start, the error names the missing piece — most often
+`no dynamic client registration`, which means the server expects a pre-registered
+`oauth.clientId`.
+
+### Protocol version, redirects, sessions, proxy
+
+The HTTP transport also covers the details a tenanted enterprise endpoint runs into:
+
+| Behaviour | Detail |
+| --- | --- |
+| Protocol negotiation | The client offers the newest revision it speaks (`2025-06-18`) and falls back to `2025-03-26` / `2024-11-05` only when the server rejects it. Whatever the server answers is sent as `MCP-Protocol-Version` on every later request. Pin it with `protocolVersion`. |
+| Redirects | `301/302/303/307/308` are followed (max 5 hops, method and body preserved). `Authorization`, the session id and cookies are dropped when a hop crosses origins. |
+| Session recovery | A `404` on a request that carried a session id means the server forgot the session: the client re-initializes and replays the request once. |
+| Session teardown | `disconnect()` sends `DELETE` with the session id so the server can release the session. |
+| Server-initiated requests | The client subscribes to the standalone `GET` event stream and answers `sampling` / `elicitation` / `roots/list` with JSON-RPC `-32601` — a capability it does not implement is refused, not silently dropped. |
+| Proxy | `proxy` (or `HTTPS_PROXY` / `HTTP_PROXY`) plus `noProxy` (`NO_PROXY`). https endpoints are tunnelled with `CONNECT`, plain http is sent in absolute form. Loopback hosts are never proxied unless `proxy` is set explicitly. |
+| Custom CA | `ca` (PEM strings) or `caFile` (a PEM file, relative to the workspace root); `rejectUnauthorized: false` accepts a self-signed development endpoint. The OAuth discovery and token requests use the same settings. |
+
+```json
+{
+  "adoCode.mcp.servers": [
+    {
+      "name": "tenant",
+      "url": "https://tenant.internal/mcp",
+      "proxy": "http://proxy.corp:8080",
+      "noProxy": ["localhost", ".svc.cluster.local"],
+      "caFile": "certs/corp-root.pem"
+    }
+  ]
+}
+```
+
 ### Config schema
 
 ```typescript
 // src/services/mcp/types.ts
 export interface McpServerConfig {
   name: string        // unique server name (used in tool prefix)
-  command: string     // binary to run (e.g. "node", "npx", "python")
+  type?: 'stdio' | 'http' | 'sse'   // inferred: url → http, command → stdio
+  command?: string    // binary to run (e.g. "node", "npx", "python")
   args?: string[]     // command-line arguments
-  env?: Record<string, string>  // environment variables
-  timeout?: number    // connection timeout in ms (default: 30000)
+  env?: Record<string, string>      // environment variables
+  url?: string        // http/sse endpoint
+  headers?: Record<string, string>  // extra HTTP headers (e.g. Authorization)
+  oauth?: McpOAuthConfig            // clientId / clientSecret / scopes / callbackPort / disabled
+  protocolVersion?: string          // pin the MCP revision; default: negotiate (newest first)
+  proxy?: string                    // proxy url; "" forces a direct connection
+  noProxy?: string[]                // proxy bypass list (NO_PROXY syntax)
+  ca?: string[]                     // extra trusted roots as PEM strings
+  caFile?: string                   // PEM file, relative to the workspace root
+  rejectUnauthorized?: boolean      // false = accept a self-signed certificate
+  timeout?: number    // per-request timeout in ms (default: 30000)
 }
 ```
 
 ### How it works
 
 1. `McpManager.connectAll()` reads `adoCode.mcp.servers` from settings
-2. For each config, it spawns the server process via `McpClient`
+2. For each config it connects via `McpClient` — the process is spawned for `stdio`,
+   JSON-RPC is POSTed to `url` for `http`/`sse`
 3. The client performs the MCP handshake (`initialize` → `tools/list`)
 4. Tools are prefixed as `mcp__<server>__<tool>` and added to the LLM
 5. Tool calls are routed back to the correct server
@@ -215,6 +341,9 @@ to the correct server.
   The `McpManager.isMcpTool()` check looks for the `mcp__` prefix.
 - **Error handling**: MCP tool errors are returned as JSON text, not
   exceptions — this keeps the agentic loop alive.
+- **Corporate proxy**: `HTTPS_PROXY` / `HTTP_PROXY` in the extension host environment
+  applies to every MCP endpoint and to the OAuth flow. A proxy that terminates TLS
+  needs its root in `ca` / `caFile`.
 
 ## File Checklist
 

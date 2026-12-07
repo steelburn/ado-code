@@ -29,6 +29,7 @@ import { AgentProgressPanel, agentDisplayName } from './webview/AgentProgressPan
 import { AgentDetailPanel } from './webview/AgentDetailPanel';
 import { WorkItemsTreeProvider, WorkItemNode } from './ado/WorkItemsTreeProvider';
 import { createServices, Services } from './services';
+import { resolveMcpTransport } from './services/mcp/types';
 import { selectActiveOrganization, getSettings, getActiveOrg, llmConfigFromSettings, updateSettingRespectingScope, isUnregisteredSettingError } from './config/settings';
 import { LlmClient } from './llm/client';
 import { llmFetch } from './llm/providers/net';
@@ -2392,7 +2393,15 @@ context.subscriptions.push(remoteControl, { dispose: () => remoteQrPanel.dispose
       }
       statusProvider.refreshLight();
     }),
-    vscode.commands.registerCommand('adoCode.mcpViewDetails', (item: any) => {
+    vscode.commands.registerCommand('adoCode.mcpSignOut', async (item: any) => {
+      const meta = item?.meta;
+      if (!meta?.name) return;
+      await services.mcp.signOut(meta.name);
+      vscode.window.showInformationMessage(
+        `ADO Code: signed out of MCP server "${meta.name}". The next connect asks for sign-in again.`,
+      );
+    }),
+    vscode.commands.registerCommand('adoCode.mcpViewDetails', async (item: any) => {
       const meta = item?.meta;
       if (!meta?.name) return;
       const config = services.mcp.getServerConfig(meta.name);
@@ -2400,10 +2409,32 @@ context.subscriptions.push(remoteControl, { dispose: () => remoteQrPanel.dispose
         vscode.window.showWarningMessage(`ADO Code: no configuration found for MCP server "${meta.name}".`);
         return;
       }
+      const transport = resolveMcpTransport(config);
+      const signedIn = transport === 'stdio' ? false : await services.mcp.isSignedIn(config.name);
       const details = [
         `Name: ${config.name}`,
-        `Command: ${config.command}`,
-        `Args: ${(config.args ?? []).join(' ') || '(none)'}`,
+        `Transport: ${transport}`,
+        ...(transport === 'stdio'
+          ? [
+              `Command: ${config.command ?? '(none)'}`,
+              `Args: ${(config.args ?? []).join(' ') || '(none)'}`,
+            ]
+          : [
+              `URL: ${config.url ?? '(none)'}`,
+              `Headers: ${Object.keys(config.headers ?? {}).join(', ') || '(none)'}`,
+              `OAuth: ${
+                config.oauth?.disabled
+                  ? 'disabled'
+                  : config.oauth?.clientId
+                    ? `client_id ${config.oauth.clientId}`
+                    : signedIn
+                      ? 'signed in (bearer token in secret storage)'
+                      : 'browser sign-in on first 401'
+              }`,
+              `Protocol: ${config.protocolVersion ?? 'negotiated (newest revision first)'}`,
+              `Proxy: ${config.proxy === '' ? 'direct' : config.proxy ?? 'environment (HTTPS_PROXY / NO_PROXY)'}`,
+              `TLS: ${config.rejectUnauthorized === false ? 'certificate verification off' : (config.ca?.length ?? 0) > 0 || config.caFile ? 'extra trust roots' : 'system roots'}`,
+            ]),
         `Timeout: ${config.timeout ?? 30000}ms`,
         config.env ? `Env: ${Object.keys(config.env).join(', ')}` : 'Env: (none)',
       ].join('\n');

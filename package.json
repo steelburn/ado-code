@@ -69,6 +69,7 @@
     "onCommand:adoCode.mcpDisconnect",
     "onCommand:adoCode.mcpReconnect",
     "onCommand:adoCode.mcpViewDetails",
+    "onCommand:adoCode.mcpSignOut",
     "onCommand:adoCode.agentViewDetail",
     "onCommand:adoCode.memorySearch",
     "onCommand:adoCode.workItemsFilter",
@@ -524,6 +525,11 @@
       {
         "command": "adoCode.mcpViewDetails",
         "title": "MCP Server Details",
+        "category": "ADO Code"
+      },
+      {
+        "command": "adoCode.mcpSignOut",
+        "title": "Sign Out of MCP Server",
         "category": "ADO Code"
       },
       {
@@ -1112,6 +1118,11 @@
           "group": "1_mcp@3"
         },
         {
+          "command": "adoCode.mcpSignOut",
+          "when": "viewItem == statusMcpServer",
+          "group": "1_mcp@4"
+        },
+        {
           "command": "adoCode.worktreesRemoveAllCompleted",
           "when": "viewItem == worktreesRoot",
           "group": "cleanup@1"
@@ -1551,7 +1562,125 @@
         "adoCode.mcp.servers": {
           "type": "array",
           "default": [],
-          "description": "MCP servers to connect to: [{ \"name\": \"myserver\", \"command\": \"npx\", \"args\": [\"-y\", \"@myorg/mcp-server\"] }]"
+          "description": "MCP servers to connect to — local over stdio ({ \"name\": \"local\", \"command\": \"npx\", \"args\": [\"-y\", \"@myorg/mcp-server\"] }) or remote over HTTP/HTTPS ({ \"name\": \"remote\", \"url\": \"https://mcp.example.com/mcp\", \"headers\": { \"Authorization\": \"Bearer …\" } }). Tools are exposed to the LLM as mcp__<server>__<tool>.",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Server name — used in the tool names mcp__<name>__<tool>."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "stdio",
+                  "http",
+                  "sse"
+                ],
+                "description": "Transport. Omitted → inferred: a \"url\" means Streamable HTTP, otherwise stdio. 'http' speaks HTTPS too (the scheme of \"url\" decides); 'sse' is the legacy HTTP+SSE transport."
+              },
+              "command": {
+                "type": "string",
+                "description": "Executable to spawn — stdio transport only."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Arguments passed to \"command\"."
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra environment variables for the spawned process (stdio)."
+              },
+              "url": {
+                "type": "string",
+                "description": "Endpoint for the http/sse transports, e.g. https://mcp.example.com/mcp — https:// endpoints are used with TLS automatically."
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra HTTP headers sent with every request to \"url\", e.g. { \"Authorization\": \"Bearer …\" }."
+              },
+              "timeout": {
+                "type": "number",
+                "default": 30000,
+                "description": "Per-request timeout in milliseconds."
+              },
+              "protocolVersion": {
+                "type": "string",
+                "enum": ["2025-06-18", "2025-03-26", "2024-11-05"],
+                "description": "Pin the MCP protocol revision. Default: negotiate — the newest revision this client speaks is offered first and an older one is retried only if the server rejects it. The negotiated value is sent as the MCP-Protocol-Version header."
+              },
+              "proxy": {
+                "type": "string",
+                "description": "Proxy for this endpoint, e.g. http://proxy.corp:8080 (credentials allowed). https endpoints are tunnelled with CONNECT, plain http is sent absolute-form. Default: the HTTPS_PROXY / HTTP_PROXY environment variables; set to an empty string to force a direct connection."
+              },
+              "noProxy": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Hosts that skip the proxy (NO_PROXY syntax, e.g. [\"localhost\", \".corp.local\"]). Default: the NO_PROXY environment variable."
+              },
+              "ca": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Additional trusted CA certificates as PEM strings, for a corporate or tenant CA."
+              },
+              "caFile": {
+                "type": "string",
+                "description": "PEM file with additional trusted CA certificates. A relative path resolves against the first workspace folder."
+              },
+              "rejectUnauthorized": {
+                "type": "boolean",
+                "description": "Set false to accept a self-signed server certificate (development only)."
+              },
+              "oauth": {
+                "type": "object",
+                "description": "OAuth 2.1 sign-in for an OAuth-protected endpoint. Leave it empty to sign in on demand: the first 401 starts protected-resource discovery (RFC 9728), dynamic client registration (RFC 7591) and a PKCE authorization-code flow with a loopback redirect (RFC 8252). Tokens live in secret storage and are refreshed automatically; 'ADO Code: Sign Out of MCP Server' clears them.",
+                "properties": {
+                  "clientId": {
+                    "type": "string",
+                    "description": "Pre-registered client id — skips dynamic client registration."
+                  },
+                  "clientSecret": {
+                    "type": "string",
+                    "description": "Secret of a pre-registered confidential client (sent via HTTP Basic to the token endpoint)."
+                  },
+                  "scopes": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ],
+                    "description": "Requested scopes. Defaults to the scopes_supported advertised by the protected resource metadata."
+                  },
+                  "callbackPort": {
+                    "type": "number",
+                    "description": "Fixed loopback callback port. Default: reuse the port of the last sign-in, else an ephemeral one."
+                  },
+                  "disabled": {
+                    "type": "boolean",
+                    "description": "Turn OAuth off for this server (a static headers.Authorization is enough, or the endpoint is unauthenticated)."
+                  }
+                }
+              }
+            }
+          }
         },
         "adoCode.memory.maxTotalChars": {
           "type": "number",

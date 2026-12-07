@@ -22,7 +22,7 @@ a review gate that inspects the turn’s own diff before accepting a clean finis
 - **Capability overrides**: `adoCode.llm.capabilityOverrides` declares vision/tool support per model id when auto-detection gets it wrong — edited as structured rows in the Configuration page, beating every other detection layer
 - Multi-agent output panels: track multiple agent runs simultaneously with independent streaming output
 - File checkpoints: auto-save before AI edits, restore on demand
-- MCP (Model Context Protocol) support for external tool servers
+- MCP (Model Context Protocol) support for external tool servers — local servers over stdio, remote servers over HTTP/HTTPS (Streamable HTTP or legacy SSE), and full OAuth 2.1 sign-in (protected-resource discovery, dynamic client registration, PKCE with a loopback redirect, automatic token refresh) for endpoints that issue no static token
 - Slash commands with autocomplete (/help, /status, /clear, /mode, /delegate, …)
 - User memory: AI remembers your preferences across sessions
 - Workspace memory: project-specific conventions in `.ado-code/memory/` — kept out of git/Docker via auto-ignore
@@ -53,7 +53,7 @@ a review gate that inspects the turn’s own diff before accepting a clean finis
 - **Context management**: Priority-based conversation truncation replaces naive 20-turn cutoff; real token counter replaces rough char/4 estimation; conversation auto-condenses at 75% context via LLM summarization; token status bar shows accurate model-aware counts
 - **Mode-aware system prompt**: Dynamic prompt generation includes mode-specific role, available tools, tool guidelines, and environment context. Static sections always come first and the per-turn ones (to-do, skills, user/workspace memory, understanding, custom instructions) last, so the prefix stays byte-identical and a provider can cache it — on Anthropic the system block carries a `cache_control: { type: "ephemeral" }` breakpoint. A size-budget test keeps the static prompt under 7,200 characters
 - **Budgeted context**: the repository-understanding block is capped per part (repo 4,500 / work item 2,500 / knowledge 1,500, 8,000 total) and truncates on a line boundary with a pointer to the full file
-- **MCP server management**: Right-click MCP servers in the Status Panel to disconnect, reconnect, or view details
+- **MCP server management**: Right-click MCP servers in the Status Panel to disconnect, reconnect, sign out of an OAuth session, or view details
 Mode quick-cycle: Right-click the Mode item in the Status Panel to cycle through inline/plan/act/yolo
 - **Worktree batch cleanup**: Remove All Completed action on the Worktrees root node
 - **Agent run history**: Recent Runs section in the Status Panel shows last 10 completed runs with status icons, timestamps, and context menus
@@ -157,7 +157,7 @@ The **Advanced Configuration** toggle in the sidebar enables the Advanced catego
 | `adoCode.agents.autoReview` | Auto-review agent changes via LLM when a run completes (default `true`) |
 | `adoCode.agents.autoCompleteChildren` | After a delegated parent run succeeds, auto-complete its children in ADO: children marked DONE in the agent's Delivery Report transition to their terminal state (Task/Bug → Closed, Story/Feature/Epic → Resolved), and the parent closes when all open children are done (default `false`; off = report + comment only) |
 | `adoCode.agents.requireWorkItem` | Require an active ADO work item before delegating — `true` restores the legacy "select a work item first" guard, `false` (default) allows a prompt-only run with no work item and no project selected |
-| `adoCode.mcp.servers` | MCP server configurations (array of `{ name, command, args?, env?, timeout? }`) |
+| `adoCode.mcp.servers` | MCP server configurations — array of `{ name, type?, command?, args?, env?, url?, headers?, oauth?, timeout? }`; `command` for stdio servers, `url` (http/https, or `type: "sse"`) for remote ones | |
 | `adoCode.skillRegistryUrls` | Extra skill registry URLs to browse in the Skill Catalog (TSV format: `slug<TAB>url<TAB>description`); the built-in UI Skills registry is always included |
 | `adoCode.understanding.maxEntries` | Max cached work items kept in `.ado-code/understanding/` (default `300`); beyond the cap the least-recently-used entries are evicted, while `repo.md` and `knowledge.md` are always kept |
 | `adoCode.skills.maxInjectedChars` | How much of one SKILL.md may be injected into the prompt (default `4000`); over the cap the skill injects its head plus an outline of the remaining sections and the sub-files it references |

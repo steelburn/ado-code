@@ -444,6 +444,19 @@
   flex-shrink: 0;
 }
 
+.config-mcp-row textarea.config-input-multiline {
+  min-height: 52px;
+  resize: vertical;
+  font-family: var(--vscode-editor-font-family, monospace);
+  line-height: 1.4;
+}
+
+.config-mcp-hint {
+  font-size: 0.78em;
+  color: var(--vscode-descriptionForeground);
+  padding: 2px 0 4px 88px;
+}
+
 .config-mcp-add {
   align-self: flex-start;
   background: none;

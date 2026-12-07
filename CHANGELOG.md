@@ -2,6 +2,41 @@
 
 All notable changes to ADO Code will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **OAuth 2.1 for MCP servers.** An OAuth-protected endpoint now installs natively —
+  no `mcp-remote` bridge and no hand-pasted token. A `401` with a `WWW-Authenticate`
+  challenge starts protected-resource discovery (RFC 9728), authorization-server
+  metadata lookup (RFC 8414/OIDC), dynamic client registration (RFC 7591) and a PKCE
+  authorization-code flow with a loopback redirect (RFC 8252) in the user's browser;
+  tokens, kept in VS Code secret storage, are attached as `Authorization: Bearer` and
+  refreshed automatically (a refused refresh falls back to the browser). New optional
+  `oauth` block (`clientId`, `clientSecret`, `scopes`, `callbackPort`, `disabled`), new
+  **ADO Code: Sign Out of MCP Server** command, and the server-details view shows the
+  OAuth state. Verified end to end against a mock Streamable-HTTP endpoint that
+  challenges, registers, performs the sign-in and issues refreshable tokens.
+- **MCP over HTTP/HTTPS.** `adoCode.mcp.servers` entries can now address remote MCP
+  servers natively: `{ "name": "remote", "url": "https://mcp.example.com/mcp",
+  "headers": { "Authorization": "Bearer …" } }` speaks Streamable HTTP (JSON or
+  SSE-framed replies, `Mcp-Session-Id` echoed back, TLS for `https://` endpoints), and
+  `"type": "sse"` covers servers that only implement the legacy HTTP+SSE transport.
+  `type` is inferred when omitted (a `url` means http, `command` means stdio), local
+  stdio servers keep working unchanged, and the settings page editor gained a transport
+  selector with URL/Headers fields.
+
+- **MCP transport hardening.** The HTTP transport now negotiates the protocol revision
+  (`2025-06-18`, falling back to an older one only when a server rejects it, then sent as
+  `MCP-Protocol-Version` on every later request), follows `3xx` hops (max five, method and
+  body preserved) while dropping credentials, session id and cookies on a cross-origin
+  redirect, recovers a dropped session (`404` → re-initialize and replay once), terminates
+  the session with `DELETE` on disconnect, and subscribes to the standalone `GET` stream so
+  a server-initiated `sampling` / `elicitation` / `roots/list` request is answered with
+  JSON-RPC `-32601` instead of being left to time out. New optional settings:
+  `protocolVersion`, `proxy` / `noProxy` (or `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`;
+  `CONNECT`-tunnelled for https, absolute-form for http), `ca` / `caFile` and
+  `rejectUnauthorized`. The OAuth discovery and token requests use the same proxy and trust
+  roots, so a corporate CA covers the whole sign-in flow.
 ## [0.8.9] - 2026-12-04
 
 ### Added
