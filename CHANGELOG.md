@@ -2,7 +2,7 @@
 
 All notable changes to ADO Code will be documented in this file.
 
-## [Unreleased]
+## [0.8.11] - 2026-12-07
 
 ### Added
 - **MCP server-initiated requests.** The client now answers what an MCP server asks
