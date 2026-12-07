@@ -59,19 +59,19 @@ export const DraftQueuePage: React.FC = () => {
   }, []);
 
   return (
-    <div style={{ height: '100vh', padding: '10px 14px', boxSizing: 'border-box', overflow: 'auto' }}>
-      {!loaded && (
-        <div style={{ opacity: 0.7, fontSize: 12 }}>Loading the draft queue…</div>
-      )}
-      <DraftQueuePanel
-        drafts={drafts}
-        onAction={handleAction}
-        onUpdate={handleUpdate}
-        selectedIds={selectedIds}
-        onSelectionChange={handleSelectionChange}
-        onDismiss={() => undefined}
-        standalone
-      />
+    <div className="drafts-page">
+      <div className="drafts-page-inner">
+        {!loaded && <div className="drafts-loading">Loading the draft queue…</div>}
+        <DraftQueuePanel
+          drafts={drafts}
+          onAction={handleAction}
+          onUpdate={handleUpdate}
+          selectedIds={selectedIds}
+          onSelectionChange={handleSelectionChange}
+          onDismiss={() => undefined}
+          standalone
+        />
+      </div>
     </div>
   );
 };

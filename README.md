@@ -64,7 +64,13 @@ Mode quick-cycle: Right-click the Mode item in the Status Panel to cycle through
 - **Agent auto-review**: Git diff automatically reviewed by LLM on agent completion with merge recommendation
 - **Worktree diff viewer**: Show Changes opens VS Code diff editor for worktree files
 - **Generate tasks from user stories**: `/generate-tasks` slash command + context menu action trigger the AI to analyze a user story and create child tasks via the `create_work_item` LLM tool — **with duplicate prevention** (checks for existing child items before creating)
-- **Task draft editor**: When the AI calls `create_work_item`, an editable markdown tab opens for you to review and modify all fields before the work item is created in ADO — **markdown content is automatically converted to HTML** for proper rendering in ADO
+- **Work Item Drafts review queue**: every `create_work_item` call lands in a queue you can
+  accept, reject, edit, retry or bulk-decide in any order — nothing reaches ADO until you
+  **Finalize**. Description and acceptance criteria render as Markdown (line breaks preserved,
+  `- [ ]` shown as checkboxes, long bodies behind *Show all*), and **Edit** opens an inline
+  editor with labelled fields, a formatting bar (bold / italic / code / list / checklist /
+  heading / link), a Write/Preview toggle and Ctrl+Enter to save — **markdown content is
+  automatically converted to HTML** for proper rendering in ADO
 - **Parent delegation completes child items**: Delegating a parent work item (Story/Feature/Epic) covers its entire descendant subtree — the agent gets a numbered **delivery checklist** of every open child and must end with a `## Delivery Report` marking each `DONE` / `BLOCKED` / `INCOMPLETE`. With `adoCode.agents.autoCompleteChildren` enabled, the extension then comments + transitions each done child to its terminal state and closes the parent once all children are done (partial success leaves it open with a comment). Without the setting, the run reports and comments only. You're warned before delegating and can skip the children; a parent/child concurrency guard prevents overlapping runs
 - **Agent progress in chat**: Agent delegation shows start/completion messages in the chat thread alongside the streaming output panel — with a live elapsed-time readout while a run is in flight
 - **Live agent progress in the editor**: Move any agent run's progress to the editor area — real-time streaming output with timestamps and event styling, live elapsed clock, progress bar, and the final summary in the same panel. Auto-open per run via `adoCode.agents.progressView = editor`, or on demand via the ↗ button on the chat output panel (running or finished) or the **ADO Code: Open Agent Progress…** command

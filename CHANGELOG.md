@@ -15,6 +15,30 @@ All notable changes to ADO Code will be documented in this file.
   with `", "` — so answering from the phone produces the same message the desktop
   card would have sent. The answer cap on the wire was raised from 128 to 400
   characters to hold a joined answer (`MAX_CHOICE_ANSWER_LENGTH`).
+- `DraftMarkdown` (sanitized Markdown rendering for draft text) and `DraftEditor`
+  (inline draft editor card), with the draft styles moved from inline style objects
+  into `src/webview-ui/src/styles/drafts.css`.
+
+### Changed
+- **Work Item Drafts is a review UI, not a dump of raw strings.** Each row renders
+  the queued description and acceptance criteria as Markdown (`breaks: true`, so the
+  line breaks the model wrote survive; GFM `- [ ]` becomes a static ☐/☑), clamps long
+  bodies behind *Show all*, and shows type, status, assignee, tags and parent as
+  labelled chips instead of one grey run-on line.
+- **Editing a draft opens a real editor card.** Labelled fields with live character
+  counts and auto-growing textareas, a formatting bar (bold, italic, code, bullet,
+  checklist, heading, link — Ctrl+B / Ctrl+I / Ctrl+K), a Write/Preview toggle per
+  long field rendered by the same Markdown pipeline, a Reset button, and Ctrl+Enter
+  to save / Esc to cancel. Queue actions and the host protocol are unchanged.
+- **Draft text renders crisply.** The stylesheet no longer mixes sub-pixel font sizes
+  (9.5 / 10.5 / 11.5 / 12.5px), fractional `letter-spacing` on 9-13px micro-labels, or
+  translucent text (`opacity`, `color-mix(..., transparent)`). All three make Chromium
+  drop LCD subpixel antialiasing and rasterise glyphs between device pixels, which reads
+  as a soft, out-of-focus UI on Windows. Sizes are whole pixels now (draft body 11.5 ->
+  12px, editor inputs 12 -> 13px, draft title 12.5 -> 14px, field labels 10 -> 11px,
+  buttons 11 -> 12px), muted text uses the opaque `--vscode-descriptionForeground` /
+  `--vscode-disabledForeground` colours instead of fading a whole element, and `body`
+  pins `-webkit-font-smoothing: subpixel-antialiased`.
 
 ## [0.8.11] - 2026-12-07
 
