@@ -2,7 +2,7 @@
 
 All notable changes to ADO Code will be documented in this file.
 
-## [Unreleased]
+## [0.8.12] - 2026-12-07
 
 ### Added
 - **Questions from the model can take more than one answer.** A `choice` fence may
