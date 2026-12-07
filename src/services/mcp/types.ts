@@ -83,6 +83,35 @@ export interface McpToolCallResult {
 }
 
 // JSON-RPC types for internal use
+/**
+ * A JSON-RPC request the MCP server sends to the client (sampling, elicitation,
+ * roots/list, …). Handled by the host — see {@link McpHostHandlers}.
+ */
+export interface McpServerRequest {
+  /** Server name from `adoCode.mcp.servers`. */
+  server: string;
+  /** `sampling/createMessage`, `elicitation/create`, `roots/list`, … */
+  method: string;
+  /** Raw `params` of the server request. */
+  params: any;
+}
+
+/**
+ * Client-side capabilities. Only a method whose handler is present is
+ * advertised during `initialize`, so a server is never told this client can do
+ * something it cannot.
+ */
+export interface McpHostHandlers {
+  /** `sampling/createMessage` — ask the configured model to complete a prompt. */
+  sampling?(request: McpServerRequest): Promise<any>;
+  /** Gate for {@link sampling}: a false return keeps the capability unadvertised. */
+  samplingEnabled?(): boolean;
+  /** `elicitation/create` — ask the user for structured input. */
+  elicit?(request: McpServerRequest): Promise<any>;
+  /** `roots/list` — the folders this client exposes to the server. */
+  roots?(request: McpServerRequest): Promise<any>;
+}
+
 export interface JsonRpcRequest {
   jsonrpc: '2.0';
   id: number;

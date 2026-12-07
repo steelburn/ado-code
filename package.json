@@ -1559,6 +1559,11 @@
           ],
           "description": "Where agent delegation progress is displayed. 'editor' opens a live, nicely formatted progress panel in the editor window; you can also move any run there on demand via the ↗ button in the chat panel or the 'Open Agent Progress' command."
         },
+        "adoCode.mcp.sampling.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let MCP servers ask the configured model to complete a prompt (the MCP 'sampling' capability). Off by default because it spends your model quota on the server's behalf; each server asks once per session before the first request. Elicitation (form input) and roots (workspace folders) are always available."
+        },
         "adoCode.mcp.servers": {
           "type": "array",
           "default": [],

@@ -281,6 +281,7 @@ export const CATEGORIES: ConfigCategory[] = [
         title: 'MCP Servers',
         icon: '🔌',
         settings: [
+          { key: 'mcp.sampling.enabled', label: 'Allow MCP sampling', type: 'boolean', description: 'Let MCP servers ask the configured model to complete a prompt (the MCP sampling capability)', hint: 'Off by default — those requests spend your model quota on the server\'s behalf. Each server asks once per session before its first request. Elicitation (form input) and roots (workspace folders) are always available.' },
           { key: 'mcp.servers', label: 'Server configurations', type: 'mcp', description: 'Model Context Protocol server connections — each server exposes tools the AI can use' },
         ],
       },

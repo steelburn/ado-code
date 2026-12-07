@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { McpClient } from './McpClient';
-import type { McpServerConfig } from './types';
+import type { McpHostHandlers, McpServerConfig } from './types';
 import { resolveMcpTransport } from './types';
 import type { LlmTool } from '../../llm/types';
 import { logger } from '../logger';
@@ -23,6 +23,12 @@ export class McpManager {
   private readonly auth = new Map<string, McpOAuth>();
   private readonly store: McpAuthStore;
   private readonly authUi: McpOAuthUi;
+
+  /**
+   * Client-side capabilities (sampling, elicitation, roots) handed to every
+   * client this manager builds. Unset means this client advertises nothing.
+   */
+  private host?: McpHostHandlers;
 
   constructor(context: vscode.ExtensionContext) {
     this.store = {
@@ -58,9 +64,18 @@ export class McpManager {
   private createClient(input: McpServerConfig): McpClient {
     const config = this.resolveTls(input);
     if (resolveMcpTransport(config) === 'stdio' || !config.url) {
-      return new McpClient(config);
+      return new McpClient(config, { host: this.host });
     }
-    return new McpClient(config, { auth: this.authFor(config) });
+    return new McpClient(config, { auth: this.authFor(config), host: this.host });
+  }
+
+  /**
+   * Register the handlers for server-initiated requests. Applies to clients
+   * created afterwards; a capability a connected server never saw has to wait
+   * for a reconnect before it is advertised.
+   */
+  setHost(host: McpHostHandlers | undefined): void {
+    this.host = host;
   }
 
   /**

@@ -62,6 +62,7 @@ export const CONFIG_SETTING_KEYS = [
   'agents.autoReview',
   'agents.autoCompleteChildren',
   'agents.progressView',
+  'mcp.sampling.enabled',
   'mcp.servers',
   'understanding.enabled',
   'understanding.maxEntries',

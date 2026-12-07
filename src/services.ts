@@ -5,6 +5,7 @@ import { ChangelogService } from './changelog/ChangelogService';
 import { AgentRegistry } from './agents/registry';
 import { CheckpointService } from './services/checkpoints/CheckpointService';
 import { McpManager } from './services/mcp/McpManager';
+import { createMcpHostHandlers } from './services/mcp/McpHost';
 import { SkillManager } from './services/SkillManager';
 import { SkillRegistryService } from './services/SkillRegistryService';
 import { ProjectCreationService } from './webview/ProjectCreationService';
@@ -89,7 +90,13 @@ export function createServiceFactories(
     changelog: () => new ChangelogService(workspaceRoot),
     agents: () => new AgentRegistry(),
     checkpoints: () => new CheckpointService(workspaceRoot),
-    mcp: () => new McpManager(context),
+    mcp: () => {
+      const mcp = new McpManager(context);
+      // Server→client requests (sampling, elicitation, roots) are answered by
+      // the host; without handlers the client advertises no such capability.
+      mcp.setHost(createMcpHostHandlers());
+      return mcp;
+    },
     skills: () => new SkillManager(context),
     skillRegistry: () => new SkillRegistryService(context),
     projectCreation: () => new ProjectCreationService(),

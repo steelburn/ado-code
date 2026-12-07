@@ -2,6 +2,27 @@
 
 All notable changes to ADO Code will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **MCP server-initiated requests.** The client now answers what an MCP server asks
+  of it instead of refusing everything: `sampling/createMessage` completes the prompt
+  with the configured model (opt-in via `adoCode.mcp.sampling.enabled`, plus a
+  per-server consent prompt — "Allow once", "Always allow" or "Deny"), `elicitation/create`
+  renders one input box or quick pick per `requestedSchema` property and returns
+  `accept` / `decline` / `cancel`, and `roots/list` returns the workspace folders as
+  `file://` URIs. Only capabilities with a handler are advertised in `initialize`; a
+  method without one is still answered `-32601` and a handler failure `-32603`, so a
+  server never hangs waiting. Replies travel over the transport's own channel — the
+  standalone `GET` stream, a POST response stream, the legacy SSE stream or stdio
+  `stdin` — which also covers local servers and `npx mcp-remote` bridges.
+
+### Documentation
+- **MCP proxy, custom CA and corporate networks.** Per-server `proxy`, `noProxy`,
+  `ca`, `caFile` and `rejectUnauthorized`, how OAuth discovery, registration and token
+  requests inherit the same trust and routing, and a troubleshooting table for the
+  usual TLS and proxy failures.
+
 ## [0.8.10] - 2026-12-07
 
 ### Added

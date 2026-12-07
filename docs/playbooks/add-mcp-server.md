@@ -126,7 +126,7 @@ The HTTP transport also covers the details a tenanted enterprise endpoint runs i
 | Redirects | `301/302/303/307/308` are followed (max 5 hops, method and body preserved). `Authorization`, the session id and cookies are dropped when a hop crosses origins. |
 | Session recovery | A `404` on a request that carried a session id means the server forgot the session: the client re-initializes and replays the request once. |
 | Session teardown | `disconnect()` sends `DELETE` with the session id so the server can release the session. |
-| Server-initiated requests | The client subscribes to the standalone `GET` event stream and answers `sampling` / `elicitation` / `roots/list` with JSON-RPC `-32601` — a capability it does not implement is refused, not silently dropped. |
+| Server-initiated requests | The client subscribes to the standalone `GET` event stream and answers `sampling` / `elicitation` / `roots/list` through the host — see [Server-initiated requests](#server-initiated-requests). A method with no host handler is answered `-32601` rather than dropped. |
 | Proxy | `proxy` (or `HTTPS_PROXY` / `HTTP_PROXY`) plus `noProxy` (`NO_PROXY`). https endpoints are tunnelled with `CONNECT`, plain http is sent in absolute form. Loopback hosts are never proxied unless `proxy` is set explicitly. |
 | Custom CA | `ca` (PEM strings) or `caFile` (a PEM file, relative to the workspace root); `rejectUnauthorized: false` accepts a self-signed development endpoint. The OAuth discovery and token requests use the same settings. |
 
@@ -144,6 +144,56 @@ The HTTP transport also covers the details a tenanted enterprise endpoint runs i
 }
 ```
 
+### Proxy, custom CA and corporate networks
+
+Per-server settings, so a tenanted endpoint behind a proxy and a public one can
+coexist in the same list:
+
+| Setting | Purpose |
+| --- | --- |
+| `proxy` | Proxy URL. Falls back to `HTTPS_PROXY` / `HTTP_PROXY`; an empty string forces a direct connection even when the environment sets one. |
+| `noProxy` | Bypass list in `NO_PROXY` syntax (`localhost`, `.corp.example`, `10.0.0.0/8`). Loopback and `NO_PROXY` matches connect directly. |
+| `ca` | Extra trusted roots as PEM strings. |
+| `caFile` | PEM bundle on disk, resolved against the first workspace folder. |
+| `rejectUnauthorized` | `false` accepts a self-signed or otherwise unverifiable certificate — development endpoints only. |
+
+- HTTPS endpoints are tunnelled through the proxy with `CONNECT`; plain-`http` endpoints are sent to it in absolute form.
+- Proxy credentials go in the URL and must be percent-encoded: `http://user:p%40ss@proxy.corp:8080`.
+- OAuth discovery, registration and token requests use the same TLS and proxy settings as the endpoint, so trust and routing are configured once per server.
+- Redirect hops keep them; a hop that crosses origins drops `Authorization`, the session id and cookies.
+
+**Troubleshooting**
+
+| Symptom | Cause |
+| --- | --- |
+| `UNABLE_TO_VERIFY_LEAF_SIGNATURE` / `SELF_SIGNED_CERT_IN_CHAIN` | Corporate root missing — add `caFile` (or `ca`). |
+| `ETIMEDOUT` although the host works in a browser | The proxy is required but unset — set `proxy` or `HTTPS_PROXY`. |
+| `407 Proxy Authentication Required` | Credentials missing, or not percent-encoded in `proxy`. |
+| `ECONNREFUSED 127.0.0.1:*` after configuring a proxy | A local MCP proxy is itself being proxied — add its host to `noProxy`; loopback is direct unless `proxy` is set explicitly. |
+
+### Server-initiated requests
+
+MCP is bidirectional: a server may ask the client to do something. The client
+subscribes to the standalone `GET` stream (Streamable HTTP) or answers on `stdin`
+(stdio) and routes three methods to the host:
+
+| Method | What ADO Code does |
+| --- | --- |
+| `sampling/createMessage` | Completes the prompt with the configured model and returns the text. **Opt-in**: `adoCode.mcp.sampling.enabled` (default `false`), plus one consent prompt per server per session — "Allow once" / `Always allow` / "Deny". A refusal is reported to the server as a JSON-RPC error, not silently dropped. |
+| `elicitation/create` | Shows the server's message, then one input box (string / number / integer) or quick pick (enum / boolean) per `requestedSchema` property. Returns `{ "action": "accept", "content": { … } }`, `{ "action": "decline" }` when you decline the prompt, or `{ "action": "cancel" }` when you escape out of a required field. |
+| `roots/list` | Returns the workspace folders as `file://` URIs, so a server can scope itself to the open project. |
+
+Only a capability with a handler behind it is advertised in `initialize`, so a
+server is never told this client can do something it cannot:
+
+```json
+// defaults: sampling off, no server has been granted yet
+{ "capabilities": { "elicitation": {}, "roots": { "listChanged": false } } }
+```
+
+Capabilities are negotiated at handshake time, so turning sampling on takes
+effect on the next connection — run `ADO Code: Reconnect MCP Server` (or
+reload the window) after changing the setting.
 ### Config schema
 
 ```typescript
@@ -212,7 +262,18 @@ const result = await mcpManager.callTool('mcp__my-server__toolName', {
 // Check server status:
 const servers = mcpManager.getConnectedServers()
 // Returns: ['my-server']
+
+// Answer server-initiated requests (sampling / elicitation / roots). Without
+// this the client advertises no such capability and replies -32601.
+mcpManager.setHost({
+  sampling: async ({ params }) => ({ role: 'assistant', content: { type: 'text', text: '…' } }),
+  elicit: async () => ({ action: 'decline' }),
+  roots: async () => ({ roots: [{ uri: 'file:///repo', name: 'repo' }] }),
+})
 ```
+
+`setHost` applies to clients created afterwards — an already connected server
+keeps the capabilities it negotiated until it reconnects.
 
 ## Option C: Creating Your Own MCP Server
 

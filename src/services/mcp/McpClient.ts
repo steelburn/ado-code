@@ -9,6 +9,8 @@ import {
 } from './McpNet';
 import type {
   McpServerConfig,
+  McpHostHandlers,
+  McpServerRequest,
   McpToolInfo,
   McpToolCallResult,
   McpTransportType,
@@ -117,11 +119,17 @@ export class McpClient {
 
   /** OAuth 2.1 provider for an OAuth-protected http/sse endpoint. */
   private readonly auth?: McpOAuth;
+  /** Client-side capabilities (sampling, elicitation, roots) the host serves. */
+  private readonly host?: McpHostHandlers;
   /** Guards the single sign-in retry per request, so a 401 loop cannot spin. */
   private authRetried = false;
 
-  constructor(private config: McpServerConfig, options: { auth?: McpOAuth } = {}) {
+  constructor(
+    private config: McpServerConfig,
+    options: { auth?: McpOAuth; host?: McpHostHandlers } = {},
+  ) {
     this.auth = options.auth;
+    this.host = options.host;
   }
 
   get isConnected(): boolean { return this.connected; }
@@ -151,7 +159,7 @@ export class McpClient {
       try {
         const result = await this.send('initialize', {
           protocolVersion: version,
-          capabilities: {},
+          capabilities: this.clientCapabilities(),
           clientInfo: { name: 'ado-code', version: '0.2.0' },
         });
         this.protocolVersion = typeof result?.protocolVersion === 'string' ? result.protocolVersion : version;
@@ -509,6 +517,12 @@ export class McpClient {
       return; // heartbeat or non-JSON payload
     }
 
+    const request = message as JsonRpcResponse & { method?: string; params?: any };
+    if (typeof request.method === 'string' && request.id !== undefined) {
+      void this.answerServerRequest(request.id, request.method, request.params);
+      return;
+    }
+
     const entry = this.pending.get(message.id);
     if (!entry) return;
     this.pending.delete(message.id);
@@ -533,7 +547,12 @@ export class McpClient {
       };
 
       const dispatch = (message: any) => {
-        if (!message || typeof message !== 'object' || message.id !== id) return;
+        if (!message || typeof message !== 'object') return;
+        if (typeof message.method === 'string' && message.id !== undefined) {
+          void this.answerServerRequest(message.id, message.method, message.params);
+          return;
+        }
+        if (message.id !== id) return;
         if (message.error) finish(new Error(message.error.message ?? 'MCP error'));
         else finish(null, message.result);
       };
@@ -769,7 +788,7 @@ export class McpClient {
     }
 
     if (typeof message.method === 'string' && message.id !== undefined) {
-      this.answerServerRequest(message.id, message.method);
+      void this.answerServerRequest(message.id, message.method, (message as any).params);
       return;
     }
 
@@ -784,17 +803,64 @@ export class McpClient {
   }
 
   /**
-   * Answer a server-initiated request. We advertise no client capabilities, so
-   * the truthful reply is a JSON-RPC "method not found".
+   * Client capabilities advertised during `initialize`: only what a host
+   * handler can actually serve, so a server is never told this client can do
+   * something it cannot.
    */
-  private answerServerRequest(id: number | string, method: string): void {
-    const target = this.config.url;
+  private clientCapabilities(): Record<string, any> {
+    const capabilities: Record<string, any> = {};
+    if (this.host?.sampling && this.host.samplingEnabled?.() !== false) {
+      capabilities.sampling = {};
+    }
+    if (this.host?.elicit) capabilities.elicitation = {};
+    if (this.host?.roots) capabilities.roots = { listChanged: false };
+    return capabilities;
+  }
+
+  /**
+   * Answer a server-initiated request through the host handler for its method.
+   * A method without a handler (or a capability the host does not offer) is
+   * answered with -32601, and a handler that throws with -32603 — the server
+   * always gets a reply instead of waiting for the stream to close.
+   */
+  private async answerServerRequest(id: number | string, method: string, params?: any): Promise<void> {
+    const handler =
+      method === 'sampling/createMessage' ? this.host?.sampling
+        : method === 'elicitation/create' ? this.host?.elicit
+          : method === 'roots/list' ? this.host?.roots
+            : undefined;
+
+    let body: string;
+    if (!handler) {
+      body = JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32601, message: `Method not supported by this client: ${method}` },
+      });
+    } else {
+      const request: McpServerRequest = { server: this.config.name, method, params: params ?? {} };
+      try {
+        const result = await handler(request);
+        body = JSON.stringify({ jsonrpc: '2.0', id, result });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        body = JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32603, message } });
+      }
+    }
+
+    await this.replyToServer(body);
+  }
+
+  /** Send a server-bound message back over the transport's own channel. */
+  private async replyToServer(body: string): Promise<void> {
+    if (this.transport === 'stdio') {
+      if (this.process?.stdin && !this.process.stdin.destroyed) {
+        this.process.stdin.write(body + '\n');
+      }
+      return;
+    }
+    const target = this.transport === 'sse' ? this.messagesUrl : this.config.url;
     if (!target) return;
-    const body = JSON.stringify({
-      jsonrpc: '2.0',
-      id,
-      error: { code: -32601, message: `Method not supported by this client: ${method}` },
-    });
     void this.postNotification(target, body, 15000).catch(() => undefined);
   }
 
@@ -823,7 +889,13 @@ export class McpClient {
     for (const line of lines) {
       if (!line.trim()) continue;
       try {
-        const response: JsonRpcResponse = JSON.parse(line);
+        const response: JsonRpcResponse & { method?: string; params?: any } = JSON.parse(line);
+        // A server-initiated request (sampling, elicitation, roots) carries a
+        // method; its reply goes back out on stdin below.
+        if (typeof response.method === 'string' && response.id !== undefined) {
+          void this.answerServerRequest(response.id as any, response.method, response.params);
+          continue;
+        }
         const pending = this.pending.get(response.id);
         if (pending) {
           this.pending.delete(response.id);
