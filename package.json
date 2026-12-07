@@ -2,7 +2,7 @@
   "name": "ado-code",
   "displayName": "ADO Code",
   "description": "AI coding assistant with Azure DevOps integration",
-  "version": "0.8.9",
+  "version": "0.8.10",
   "license": "MIT",
   "publisher": "steelburn",
   "repository": {

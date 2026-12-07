@@ -2,7 +2,7 @@
 
 All notable changes to ADO Code will be documented in this file.
 
-## [Unreleased]
+## [0.8.10] - 2026-12-07
 
 ### Added
 - **OAuth 2.1 for MCP servers.** An OAuth-protected endpoint now installs natively —
