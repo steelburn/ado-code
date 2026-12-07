@@ -32,17 +32,34 @@
 //     resumes the same strategy that produced the diff, burns the bonus budget
 //     and finishes in the same place. A plan-less revise is downgraded to a ship.
 
+import type { LlmMessage } from './types';
+import { messageText } from './types';
+
 /** Extra iterations unlocked by an actionable revise — bounded, like reflection. */
 export const REVIEW_BONUS_ITERATIONS = 6;
 
 /** Cap on the diff handed to the review turn (≈3k tokens). */
 export const MAX_REVIEW_DIFF_CHARS = 12_000;
 
+/** Cap on the task carried into an independent review (≈500 tokens). */
+export const MAX_REVIEW_TASK_CHARS = 2_000;
+
+/**
+ * Where the review round-trip gets its context.
+ *
+ * `fresh` is the independent reviewer: one self-contained turn holding the task
+ * and the diff, nothing else. `conversation` replays the turn being reviewed,
+ * which is what the gate shipped with.
+ */
+export type ReviewContext = 'fresh' | 'conversation';
+
 export interface ReviewInput {
   diff: string;
   files: readonly string[];
   /** True when the diff was too large and only head + tail are shown. */
   truncated: boolean;
+  /** The original request. Filled in for `fresh` reviews, absent otherwise. */
+  task?: string;
 }
 
 export type ReviewDecision = 'ship' | 'revise' | 'unknown';
@@ -97,11 +114,14 @@ export function buildReviewInstruction(input: ReviewInput): string {
   const lines = [
     'REVIEW TURN — not a new task and not a continuation of the old one. Do not call tools.',
     '',
-    'You have just declared this turn finished. Before that result is accepted, review what you actually changed: the diff below is the real state of the files, not a summary of what you intended. Your previous message is not evidence — the diff is.',
+    'The turn has just declared itself finished. Before that result is accepted, review what it actually changed: the diff below is the real state of the files, not a summary of what was intended. A message claiming the work is done is not evidence — the diff is.',
     '',
     `Files changed (${files.length}):`,
     ...files.slice(0, 40).map((f) => `- ${f}`),
   ];
+  if (input.task) {
+    lines.push('', 'The task, as the user stated it:', '```text', input.task.trimEnd(), '```');
+  }
   if (input.truncated) {
     lines.push('', 'The change was too large to include in full — its head and tail are shown below.');
   }
@@ -115,7 +135,7 @@ export function buildReviewInstruction(input: ReviewInput): string {
     '- code that cannot work as written (syntax, unbalanced structure, a reference to something that does not exist);',
     '- work left incomplete: stubs, placeholders, TODO/FIXME you introduced, an edit that stops mid-change;',
     '- a change only partly applied: a file updated while its callers, tests or types were not;',
-    '- a claim in your last message that this diff does not contain.',
+    '- a claim that the work is finished which this diff does not support.',
     '',
     'If none of those apply the change is fine — say ship. Do not invent issues to look thorough, and do not re-open the task to add polish.',
     '',
@@ -223,4 +243,64 @@ export function formatReviewResume(verdict: ReviewVerdict): string {
   parts.push(`Fix it now: ${verdict.nextStep}`);
   parts.push('Do not redo the parts of the diff that are already correct, and do not restart the task. When the fix is in, finish normally.');
   return parts.join('\n\n');
+}
+
+/**
+ * Cut an oversized task from the tail.
+ *
+ * Unlike the diff there is nothing to preserve at the end: a request is read
+ * front to back and the first sentences carry the intent. The marker names what
+ * was dropped so the reviewer does not assume the request ended there.
+ */
+export function truncateTask(task: string, max = MAX_REVIEW_TASK_CHARS): string {
+  const trimmed = task.trim();
+  if (trimmed.length <= max) {
+    return trimmed;
+  }
+  return `${trimmed.slice(0, max)}\n…[task truncated: ${trimmed.length - max} chars omitted]…`;
+}
+
+/**
+ * The request the turn was answering, taken from the conversation itself.
+ *
+ * An independent review needs the INTENT, not the transcript. The first `user`
+ * message is the only thing in the history that came from the human, so that is
+ * what travels into the fresh context — everything after it (tool output, the
+ * model's own narration) is what makes a reviewer agree with itself.
+ */
+export function summarizeTask(messages: readonly LlmMessage[]): string | undefined {
+  for (const message of messages) {
+    if (message.role !== 'user') {
+      continue;
+    }
+    const text = messageText(message.content).trim();
+    if (text.length > 0) {
+      return truncateTask(text);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The messages for the review round-trip.
+ *
+ * Reviewer independence (roadmap #2, second half): a model re-reading its own
+ * three hundred messages defends the choice it already made, and the wording
+ * around it only reinforces that. The default is therefore a context holding the
+ * task and the diff and nothing else; `conversation` restores the replay.
+ */
+export function buildReviewMessages(
+  messages: readonly LlmMessage[],
+  input: ReviewInput,
+  context: ReviewContext = 'fresh',
+): LlmMessage[] {
+  if (context === 'conversation') {
+    return [...messages, { role: 'user', content: buildReviewInstruction(input) }];
+  }
+  return [
+    {
+      role: 'user',
+      content: buildReviewInstruction({ ...input, task: input.task ?? summarizeTask(messages) }),
+    },
+  ];
 }

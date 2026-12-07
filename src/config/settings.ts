@@ -48,6 +48,10 @@ export interface AdoCodeSettings {
   /** YOLO mode still requires approval before pushing to the remote repo (push_worktree / git push). */
   yoloPushApproval: boolean;
   chatShowThinking: boolean;
+  /** Where the turn-end review gets its context; `fresh` sees only task + diff. */
+  reviewContext: 'fresh' | 'conversation';
+  /** Model for the review round-trip ('' = the turn's own model). */
+  reviewModel: string;
   /** Hide the live tool-call cards in the chat (running/completed cards still execute normally). */
   chatShowToolCalls: boolean;
   /** Chat density — how much per-turn chrome (tool activity, reasoning, summary) to render. */
@@ -114,6 +118,8 @@ export function getSettings(): AdoCodeSettings {
     consentAutoApproveTools: config.get<string[]>('consent.autoApproveTools', []),
     yoloPushApproval: config.get<boolean>('yolo.pushApproval', true),
     chatShowThinking: config.get<boolean>('chat.showThinking', true),
+    reviewContext: config.get<string>('act.reviewContext', 'fresh') === 'conversation' ? 'conversation' : 'fresh',
+    reviewModel: (config.get<string>('act.reviewModel', '') ?? '').trim(),
     chatDensity: normalizeDensity(config.get<string>('chat.density', DEFAULT_CHAT_DENSITY)),
     chatShowToolCalls: config.get<boolean>('chat.showToolCalls', true),
     chatInputWhileBusy: config.get<'steer' | 'queue'>('chat.inputWhileBusy', 'steer'),

@@ -104,9 +104,23 @@ behind, a caller that was never updated, a claim the diff does not contain.
   budgets, so each gate can extend a turn by its own bounded amount and neither
   can push a turn past a limit the user set — both only fire on a turn that has
   NOT exhausted it.
-- **The limitation worth stating.** The reviewer is the author. It catches a
-  change that is incomplete, not a design that is wrong and plausible.
-  Independence is roadmap item 1 in [02](02-agentic-engineering.md).
+- **The limitation worth stating.** By default the reviewer is the author's own
+  model, so it catches a change that is incomplete more reliably than a design
+  that is wrong and plausible. Independence (a fresh context plus an optional
+  different reviewer model, below) narrows that gap without closing it — the
+  reviewer still only sees the diff, never the reasoning that produced it.
+
+- **Who reviews it.** Not the turn that wrote it. By default the review runs in
+  a FRESH context: `buildReviewMessages` sends a single self-contained user turn
+  holding the task (the first `user` message of the turn, cut at 2,000 chars) and
+  the diff, and drops the system prompt, the tool output and the model's own
+  narration. A model re-reading its own transcript defends the choice it made
+  three hundred messages earlier — the wording that carried it there is still in
+  front of it. `adoCode.act.reviewModel` additionally routes that one round-trip
+  to another model on the same endpoint (`chatWithTools(..., { model })`), so the
+  reviewer is not the author. `adoCode.act.reviewContext: "conversation"` restores
+  the replay for anyone who wants the reviewer to see the reasoning. Fresh is also
+  cheaper: the round-trip no longer carries the conversation it is judging.
 
 An honoured `continue` grants **four** extra iterations —
 `REFLECTION_BONUS_ITERATIONS`, added to the loop condition rather than mutating

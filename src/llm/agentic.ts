@@ -16,7 +16,8 @@ import {
 } from './reflection';
 import {
   REVIEW_BONUS_ITERATIONS,
-  buildReviewInstruction,
+  buildReviewMessages,
+  ReviewContext,
   formatReviewResume,
   isActionableRevise,
   parseReviewVerdict,
@@ -33,6 +34,14 @@ import {
  * The exchange is not appended to `messages`: the diff is large, the model wrote
  * it, and `formatReviewResume` carries the two facts the resumed turn needs.
  */
+/** How the review round-trip is routed (roadmap #2, second half). */
+interface ReviewRouting {
+  /** `fresh` (default): the reviewer sees the task and the diff, not the turn. */
+  context?: ReviewContext;
+  /** Model id for the review; undefined/'' keeps the turn's own model. */
+  model?: string;
+}
+
 async function reviewChange(
   client: LlmClient,
   messages: LlmMessage[],
@@ -40,6 +49,7 @@ async function reviewChange(
   getDiff: (paths: string[]) => Promise<string | undefined>,
   files: readonly string[],
   signals: TurnSignals,
+  routing: ReviewRouting = {},
 ): Promise<string | undefined> {
   if (signal?.aborted) {
     return undefined;
@@ -54,9 +64,10 @@ async function reviewChange(
     // No tools: the review DECIDES, the resumed turn acts. That keeps this
     // round-trip cheap and makes the verdict the only thing to parse.
     const { text } = await client.chatWithTools(
-      [...messages, { role: 'user', content: buildReviewInstruction({ ...sliced, files }) }],
+      buildReviewMessages(messages, { ...sliced, files }, routing.context),
       [],
       signal,
+      routing.model ? { model: routing.model } : undefined,
     );
     if (!text || text.trim().length === 0) {
       return undefined;
@@ -545,6 +556,10 @@ export async function runAgenticChat(
     // or '' / undefined when there is nothing to review. Injected so the loop
     // stays free of git and vscode — see src/services/review/turnDiff.ts.
     reviewDiff?: (paths: string[]) => Promise<string | undefined>;
+    // Reviewer independence (roadmap #2): where the review gets its context, and
+    // optionally which model answers it.
+    reviewContext?: ReviewContext;
+    reviewModel?: string;
     // Interrupt-on-message: returns the AbortSignal for the tool ABOUT to run.
     // A fresh signal per call lets a new user message cancel only the in-flight
     // tool (without aborting the whole turn). Absent → no interruption.
@@ -636,7 +651,10 @@ export async function runAgenticChat(
     // an unparseable verdict all fall through to the ordinary finish.
     if (finished && !reviewUsed && options?.reviewDiff && filesTouched.length > 0 && !!text) {
       reviewUsed = true;
-      const resume = await reviewChange(client, messages, signal, options.reviewDiff, filesTouched, signals);
+      const resume = await reviewChange(client, messages, signal, options.reviewDiff, filesTouched, signals, {
+          context: options.reviewContext,
+          model: options.reviewModel,
+        });
       if (resume) {
         // The proposed completion is thinking, not the answer — sending it as
         // final would hand the user a reply the loop is about to contradict.

@@ -2,6 +2,18 @@
 
 All notable changes to ADO Code will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **The turn-end review is independent of the turn that wrote the diff.** By
+  default the reviewer now gets a fresh context holding only the task and the
+  diff — not the transcript, not the tool output, not the model's own narration
+  — and `adoCode.act.reviewModel` routes that single round-trip to a different
+  model on the same endpoint, so the model that wrote the change is not the one
+  judging it. `adoCode.act.reviewContext: "conversation"` restores the old replay.
+  The review also stops re-sending the conversation it is judging, so it costs
+  fewer prompt tokens than before.
+
 ## [0.8.12] - 2026-12-07
 
 ### Added

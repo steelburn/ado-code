@@ -22,12 +22,24 @@ export class LlmClient {
     yield* this.provider.streamChat(messages, this.config, signal);
   }
 
-  /** Tool-calling chat (agentic turns). Delegates to the provider's chatWithTools. */
-  async chatWithTools(messages: LlmMessage[], tools: LlmTool[], signal?: AbortSignal) {
+  /**
+   * Tool-calling chat (agentic turns). Delegates to the provider's chatWithTools.
+   *
+   * `options.model` routes THIS call to another model on the same endpoint — used
+   * by the review gate when a reviewer model is configured, so the review does
+   * not come from the model that wrote the change.
+   */
+  async chatWithTools(
+    messages: LlmMessage[],
+    tools: LlmTool[],
+    signal?: AbortSignal,
+    options?: { model?: string },
+  ) {
     if (!this.provider.chatWithTools) {
       throw new Error(`provider ${this.config.provider} does not support tool calling`);
     }
-    return this.provider.chatWithTools(messages, this.config, tools, signal);
+    const config = options?.model ? { ...this.config, model: options.model } : this.config;
+    return this.provider.chatWithTools(messages, config, tools, signal);
   }
 
   /**

@@ -6244,6 +6244,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         // Review gate (roadmap #3): the diff of what THIS turn changed, handed to
         // one review round-trip before a clean finish is accepted.
         reviewDiff: (paths: string[]) => collectTurnDiff(this.services.git.workspaceRoot, paths),
+        // Reviewer independence (roadmap #2): a fresh reviewer sees only the task
+        // and the diff, and an optional separate model answers it.
+        reviewContext: getSettings().reviewContext,
+        reviewModel: getSettings().reviewModel || undefined,
         // Interrupt-on-message: the loop asks, per tool call, for the signal to
         // cancel it. Recreate the controller once a previous signal was consumed
         // so a later tool in the same turn is not born already-cancelled.

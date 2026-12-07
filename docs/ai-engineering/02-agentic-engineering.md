@@ -59,7 +59,7 @@ reasoning.
 | --- | --- |
 | In-process subagents | **present, narrow** — `explore_codebase` (roadmap #8) runs a nested read-only loop with its own budget and returns a capped report; one level deep, no fan-out |
 | Planner / executor split | absent — Plan mode gates tools, it does not compile a plan |
-| Critic / verifier agent | **partial** — two review round-trips (a reflection at a heuristic halt, a diff review before a clean finish); both ask the same model in the same context, so neither is an independent critic |
+| Critic / verifier agent | **partial** — two review round-trips (a reflection at a heuristic halt, a diff review before a clean finish); the diff review now runs in a fresh context (task + diff only) and can be routed to another model, so it is a second opinion rather than a self-review |
 | Self-consistency (sample N, vote) | absent |
 | Reflection / self-review before finishing | **present, bounded** — a reflection at a heuristic halt (roadmap #2) and a review of the turn's own diff before a clean finish (roadmap #3); at most one of each per turn |
 | Hot-swap mid-run to a different model | absent |
@@ -74,9 +74,12 @@ one round-trip on the diff instead of another heuristic on the trace. An in-proc
 read-only search subagent (`explore_codebase`, roadmap #8) now carries the
 exploration a turn used to burn its own budget on.
 
-What keeps it off an A is independence. Both reviews ask the same model, in the
+What kept it off an A was independence. Both reviews asked the same model, in the
 same context, straight after the same conversation: a second opinion that shares
-its author's blind spots is a cheaper critic, not an independent one. The search
+its author's blind spots is a cheaper critic, not an independent one. The diff
+review no longer does — it runs in a fresh context holding only the task and the
+diff, and `adoCode.act.reviewModel` can route it to another model on the same
+endpoint — but the reflection turn still asks the author to grade itself. The search
 subagent closes the old "no in-process subagent" gap, but note what it is not: a
 *worker*, not a critic — the same model, the same blind spots. Adding a second
 agent did not add a second opinion. There is also still no planner/executor split.
@@ -85,11 +88,11 @@ agent did not add a second opinion. There is also still no planner/executor spli
 
 1. **An independent reviewer.** The review gate (roadmap #3) closed the
    wrong-but-confident hole: a clean finish now spends one round-trip on the
-   turn's own diff. What remains is that the reviewer is the author — same
-   model, same context, same conversation — so it sees what the author already
-   believed. Routing that turn to another provider, or to a fresh context holding
-   only the task and the diff, turns a self-review into a real second opinion
-   without adding an agent.
+   turn's own diff. Independence shipped as a routing change rather than an
+   agent: `buildReviewMessages` sends a fresh context (the task, the diff, the
+   file list — no transcript, no system prompt) and `adoCode.act.reviewModel`
+   routes it to another model when one is configured. What is left is the
+   *reflection* turn, which still asks the author to judge itself.
 2. **A plan artifact for Plan mode** — have the model emit a structured plan the
    executor then walks, so Plan mode becomes a real pattern instead of a
    restricted tool set.

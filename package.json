@@ -1425,6 +1425,20 @@
           ],
           "description": "Allowed commands for run_terminal_command in act mode. Exact commands (\"npm test\") or wildcard patterns (\"git *\", \"npm run *\") — a trailing * matches any remaining tokens."
         },
+        "adoCode.act.reviewContext": {
+          "type": "string",
+          "enum": [
+            "fresh",
+            "conversation"
+          ],
+          "default": "fresh",
+          "markdownDescription": "Where the turn-end review of the diff gets its context. `fresh` sends only the task and the diff to a reviewer that never saw the turn — it cannot defend a choice it already made. `conversation` replays the whole turn, which is the pre-0.9.0 behaviour."
+        },
+        "adoCode.act.reviewModel": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Model id used for the turn-end review (e.g. `gpt-4o-mini`, `claude-haiku`). Empty = the model that ran the turn, which makes the review agree with itself. The reviewer runs on the same endpoint and API key."
+        },
         "adoCode.changelog.enabled": {
           "type": "boolean",
           "default": true,

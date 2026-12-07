@@ -117,6 +117,8 @@ export const CATEGORIES: ConfigCategory[] = [
         icon: '🚀',
         settings: [
           { key: 'act.toolBudget', label: 'Iteration budget', type: 'number', description: 'Max agentic loop iterations per chat turn', hint: 'Each iteration is one model round-trip that may run several tool calls in parallel. Recommended: 100+. ADO Code works on large repositories where deep, multi-step work is common — start at 100 and raise it if turns keep hitting the ceiling. Lower = faster stops, higher = more autonomous.', min: 1, max: 1000 },
+          { key: 'act.reviewContext', label: 'Review independence', type: 'enum', description: 'What the turn-end review of the diff gets to see', options: ['fresh', 'conversation'], hint: 'fresh (default): the reviewer sees only the task and the diff, so it cannot defend a choice it made earlier. conversation: replay the whole turn — the behaviour before reviewer independence.' },
+          { key: 'act.reviewModel', label: 'Reviewer model', type: 'string', description: 'Model that answers the turn-end review (empty = the model that ran the turn)', hint: 'Runs on the same endpoint and API key. A cheaper or different model reviews more objectively — the model that wrote the change agrees with itself.', placeholder: 'e.g. gpt-4o-mini' },
           { key: 'act.terminalAllowlist', label: 'Terminal allowlist', type: 'array', description: 'Allowed commands in act mode (supports wildcards, e.g. "git *", "npm run *")', hint: 'Entries are matched token-by-token, so they are safe from shell operators. A trailing * matches any remaining tokens: "git *" allows every git subcommand, "git push *" only pushes. Commands not matching any entry ask for approval.' },
         ],
       },

@@ -1278,4 +1278,82 @@ suite('agentic review gate (roadmap #3)', () => {
     assert.strictEqual(result.text, 'done, changed a.ts');
     assert.strictEqual(result.signals!.reviewTurns, 0, 'nothing to look at means no round-trip');
   });
+
+  test('the default review is independent: task + diff only, routed to the reviewer model', async () => {
+    const bodies: any[] = [];
+    const executed: string[] = [];
+    const fetchStub = async (_url: any, init: any) => {
+      const body = JSON.parse(init.body);
+      bodies.push(body);
+      const msgs = body.messages as Array<{ role: string; content: string }>;
+      const last = msgs[msgs.length - 1];
+      if (typeof last.content === 'string' && last.content.includes('REVIEW TURN')) {
+        return says('VERDICT: ship\nISSUE: none\nNEXT: none');
+      }
+      if (msgs.some((m) => m.role === 'tool')) {
+        return says('done, changed a.ts');
+      }
+      return calls('edit_file', { path: 'src/a.ts' }, 'c1');
+    };
+    (globalThis as any).fetch = fetchStub;
+
+    const client = new LlmClient(config);
+    const result = await runAgenticChat(
+      client,
+      editingExecutor(executed),
+      [{ role: 'user', content: 'make a 2' }],
+      undefined,
+      10,
+      undefined,
+      { reviewDiff: async () => DIFF, reviewModel: 'reviewer-model' },
+    );
+
+    const review = bodies.find((b) =>
+      (b.messages as Array<{ content: string }>).some((m) => String(m.content).includes('REVIEW TURN')),
+    )!;
+    const reviewMessages = review.messages as Array<{ role: string; content: string }>;
+    assert.strictEqual(reviewMessages.length, 1, 'a fresh review must not replay the turn');
+    assert.strictEqual(reviewMessages[0].role, 'user');
+    assert.ok(reviewMessages[0].content.includes('make a 2'), 'the reviewer needs the task');
+    assert.ok(reviewMessages[0].content.includes('const a = 2'), 'the reviewer needs the diff');
+    assert.strictEqual(review.model, 'reviewer-model', 'the review round-trip must route to the reviewer model');
+    assert.strictEqual(result.signals!.reviewTurns, 1);
+    assert.strictEqual(executed.length, 1, 'a ship still accepts the finish');
+  });
+
+  test('conversation mode replays the turn on the turn model', async () => {
+    const bodies: any[] = [];
+    const executed: string[] = [];
+    const fetchStub = async (_url: any, init: any) => {
+      const body = JSON.parse(init.body);
+      bodies.push(body);
+      const msgs = body.messages as Array<{ role: string; content: string }>;
+      const last = msgs[msgs.length - 1];
+      if (typeof last.content === 'string' && last.content.includes('REVIEW TURN')) {
+        return says('VERDICT: ship\nISSUE: none\nNEXT: none');
+      }
+      if (msgs.some((m) => m.role === 'tool')) {
+        return says('done, changed a.ts');
+      }
+      return calls('edit_file', { path: 'src/a.ts' }, 'c1');
+    };
+    (globalThis as any).fetch = fetchStub;
+
+    const client = new LlmClient(config);
+    await runAgenticChat(
+      client,
+      editingExecutor(executed),
+      [{ role: 'user', content: 'make a 2' }],
+      undefined,
+      10,
+      undefined,
+      { reviewDiff: async () => DIFF, reviewContext: 'conversation', reviewModel: '' },
+    );
+
+    const review = bodies.find((b) =>
+      (b.messages as Array<{ content: string }>).some((m) => String(m.content).includes('REVIEW TURN')),
+    )!;
+    assert.ok((review.messages as unknown[]).length > 1, 'the replay carries the turn');
+    assert.strictEqual(review.model, 'test-model', 'an empty reviewer model keeps the turn model');
+  });
 });

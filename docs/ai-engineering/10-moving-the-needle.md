@@ -73,12 +73,12 @@ completions actually live — shipped as roadmap #3: one tool-free round-trip ov
 the real diff, an actionable `revise` resuming the loop with a bounded bonus, and
 `reviewRevisions` recording every gate that caught something.
 
-What is left is independence: the reviewer is the author, in the same context on
-the same model. It catches a change that is incomplete — a stub, a caller never
-updated, a claim the diff does not contain — but not a design that is wrong and
-plausible. Routing the review to a different model, or to a fresh context holding
-only the task and the diff, is the next step, and it is a routing change rather
-than a new agent.
+What was left was independence — the reviewer is the author, in the same context
+on the same model, which catches a change that is incomplete (a stub, a caller
+never updated, a claim the diff does not contain) but not a design that is wrong
+and plausible. That shipped too, as a routing change rather than a new agent: the
+review runs in a fresh context holding only the task and the diff, and
+`adoCode.act.reviewModel` sends it to a different model on the same endpoint.
 
 ### 3. Per-run cost and time ceiling
 

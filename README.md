@@ -136,6 +136,8 @@ The **Advanced Configuration** toggle in the sidebar enables the Advanced catego
 | `adoCode.mode` | Tool-use mode: `inline`, `plan`, `act`, or `yolo` |
 | `adoCode.act.toolBudget` | Max agentic loop iterations per chat turn (default `100`, recommended `100+` for large repositories; each iteration = one model round-trip that may run several tool calls in parallel) |
 | `adoCode.act.terminalAllowlist` | Allowed command prefixes in act mode |
+| `adoCode.act.reviewContext` | What the turn-end review of the diff sees: `fresh` (default — the task and the diff only) or `conversation` (replay the whole turn) |
+| `adoCode.act.reviewModel` | Model that answers the turn-end review; empty = the model that ran the turn (same endpoint and API key) |
 | `adoCode.consent.harmlessAutoApprove` | Auto-approve harmless (read-only) terminal commands immediately — no consent card, no countdown (default `false`) |
 | `adoCode.consent.autoApproveTools` | Tool names or glob patterns (`read_*`, `get_*`, `edit_file`) that skip the consent prompt in inline/act modes (default `[]`) |
 | `adoCode.yolo.pushApproval` | Require approval before pushing to the remote repo (`push_worktree` / `git push`) even in YOLO mode (default `true`) |

@@ -44,6 +44,8 @@ export const CONFIG_SETTING_KEYS = [
   'git.protectedBranches',
   'mode',
   'act.toolBudget',
+  'act.reviewContext',
+  'act.reviewModel',
   'act.terminalAllowlist',
   'changelog.enabled',
   'changelog.autoCommit',

@@ -46,6 +46,8 @@ function settingsWith(partial: Partial<AdoCodeSettings>): AdoCodeSettings {
     consentAutoApproveTools: [],
     yoloPushApproval: true,
     chatShowThinking: true,
+    reviewContext: 'fresh',
+    reviewModel: '',
     chatShowToolCalls: true,
     chatInputWhileBusy: 'steer',
     chatSuggestDelegation: true,

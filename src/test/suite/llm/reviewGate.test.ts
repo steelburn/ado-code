@@ -7,6 +7,10 @@ import {
   isActionableRevise,
   parseReviewVerdict,
   truncateDiff,
+  MAX_REVIEW_TASK_CHARS,
+  buildReviewMessages,
+  summarizeTask,
+  truncateTask,
 } from '../../../llm/reviewGate';
 
 suite('reviewGate — truncateDiff', () => {
@@ -164,5 +168,71 @@ suite('reviewGate — resume instruction', () => {
 
   test('the bonus is bounded and matches what the loop documents', () => {
     assert.ok(REVIEW_BONUS_ITERATIONS > 0 && REVIEW_BONUS_ITERATIONS <= 10);
+  });
+});
+
+suite('reviewGate — reviewer independence', () => {
+  const input = {
+    diff: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-const a = 1\n+const a = 2\n',
+    files: ['src/a.ts'],
+    truncated: false,
+  };
+
+  test('a fresh review is ONE user turn holding the task and the diff', () => {
+    const messages = buildReviewMessages(
+      [
+        { role: 'system', content: 'the harness system prompt' },
+        { role: 'user', content: 'make a 2' },
+        { role: 'assistant', content: 'I refactored the whole module' },
+      ],
+      input,
+    );
+    assert.strictEqual(messages.length, 1, 'the transcript is exactly what the reviewer must not see');
+    assert.strictEqual(messages[0].role, 'user');
+    const text = String(messages[0].content);
+    assert.ok(text.includes('make a 2'), 'the reviewer needs the task');
+    assert.ok(text.includes('const a = 2'), 'the reviewer needs the diff');
+    assert.ok(text.includes('src/a.ts'), 'the reviewer needs the file list');
+    assert.ok(!text.includes('the harness system prompt'), 'the harness prompt is not part of an independent review');
+    assert.ok(!text.includes('I refactored the whole module'), "the model owns narration must not travel with it");
+  });
+
+  test('conversation mode replays the turn verbatim', () => {
+    const history = [
+      { role: 'system' as const, content: 'sys' },
+      { role: 'user' as const, content: 'make a 2' },
+      { role: 'assistant' as const, content: 'done' },
+    ];
+    const messages = buildReviewMessages(history, input, 'conversation');
+    assert.strictEqual(messages.length, history.length + 1);
+    assert.deepStrictEqual(messages.slice(0, history.length), history);
+    assert.ok(String(messages[messages.length - 1].content).includes('REVIEW TURN'));
+  });
+
+  test('summarizeTask takes the first user message and ignores the rest', () => {
+    assert.strictEqual(
+      summarizeTask([
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'first ask' },
+        { role: 'user', content: 'second ask' },
+      ]),
+      'first ask',
+    );
+  });
+
+  test('summarizeTask reads content blocks and tolerates a history with no user turn', () => {
+    assert.strictEqual(summarizeTask([{ role: 'system', content: 'sys' }]), undefined);
+    assert.strictEqual(
+      summarizeTask([{ role: 'user', content: [{ type: 'text', text: 'from blocks' }] }]),
+      'from blocks',
+    );
+  });
+
+  test('an oversized task is cut from the tail and says so', () => {
+    const long = 'x'.repeat(MAX_REVIEW_TASK_CHARS + 500);
+    assert.strictEqual(truncateTask('  short task  '), 'short task');
+    const cut = truncateTask(long);
+    assert.ok(cut.length < long.length);
+    assert.ok(cut.includes('[task truncated: 500 chars omitted]'));
   });
 });
