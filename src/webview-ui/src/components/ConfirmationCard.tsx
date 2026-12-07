@@ -15,6 +15,12 @@ export interface ConfirmationRequest {
   /** True when rendered from an AI choice prompt (option click sends the choice as a message). */
   isChoice?: boolean;
   /**
+   * Choice prompts only: several options may apply. The card then renders
+   * toggles plus a Send button and answers once with the picked options joined
+   * by ", " — a single-select card keeps answering on the first click.
+   */
+  multiSelect?: boolean;
+  /**
    * Absolute deadline (epoch ms) of the host-enforced auto-cancel timeout.
    * Choice prompts (isChoice) have no broker/timeout and never carry one —
    * they stay until answered. System confirmations do: the card shows a
@@ -62,6 +68,29 @@ export function ConfirmationCard({ request, onRespond, onExpired, onDismiss, onT
   useEffect(() => {
     setMinimized(request.minimized ?? false);
   }, [request.requestId, request.minimized]);
+
+  // Multi-select choice prompts collect picks locally and answer ONCE, so a
+  // question where several options apply does not cost one turn per option.
+  const multiSelect = request.isChoice === true && request.multiSelect === true;
+  const [picked, setPicked] = useState<string[]>([]);
+
+  useEffect(() => {
+    setPicked([]);
+  }, [request.requestId]);
+
+  const toggleOption = (value: string) => {
+    setPicked((prev) => (prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]));
+  };
+
+  const handleSendPicked = () => {
+    if (picked.length === 0) return;
+    // Option order, not click order — the answer reads the way it was offered.
+    const answer = request.options
+      .map((opt) => opt.value)
+      .filter((value) => picked.includes(value))
+      .join(', ');
+    onRespond(request.requestId, answer);
+  };
 
   // Long option labels don't fit in a horizontal row — stack them as
   // full-width buttons so each option stays readable.
@@ -144,19 +173,37 @@ export function ConfirmationCard({ request, onRespond, onExpired, onDismiss, onT
               </span>
             </div>
           )}
-          <div className={`consent-card-actions${stacked ? ' consent-card-actions--stack' : ''}`}>
-            {request.options.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                className={opt.isDangerous ? 'btn btn-reject' : 'btn btn-approve'}
-                onClick={() => onRespond(request.requestId, opt.value)}
-                title={opt.label}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div className={`consent-card-actions${stacked || multiSelect ? ' consent-card-actions--stack' : ''}`}>
+            {request.options.map((opt) => {
+              const isPicked = picked.includes(opt.value);
+              const baseClass = opt.isDangerous ? 'btn btn-reject' : 'btn btn-approve';
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={multiSelect && isPicked ? `${baseClass} btn-choice-picked` : baseClass}
+                  onClick={() => (multiSelect ? toggleOption(opt.value) : onRespond(request.requestId, opt.value))}
+                  title={multiSelect ? `${isPicked ? 'Deselect' : 'Select'}: ${opt.label}` : opt.label}
+                  aria-pressed={multiSelect ? isPicked : undefined}
+                >
+                  {multiSelect ? `${isPicked ? '☑' : '☐'} ${opt.label}` : opt.label}
+                </button>
+              );
+            })}
           </div>
+          {multiSelect && (
+            <div className="consent-card-actions">
+              <button
+                type="button"
+                className="btn btn-approve"
+                onClick={handleSendPicked}
+                disabled={picked.length === 0}
+                title={picked.length === 0 ? 'Select at least one option' : 'Send the selected options as one answer'}
+              >
+                {picked.length === 0 ? 'Send answer' : `Send answer (${picked.length})`}
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

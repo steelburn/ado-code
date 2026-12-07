@@ -125,6 +125,29 @@ suite('parseChoiceFence (main-model fence — primary path)', () => {
     assert.strictEqual(parseChoiceFence('```choice\n{"none": true}\n```'), null);
   });
 
+  test('marks a multiSelect fence, and still strips it from the text', () => {
+    const p = parseChoiceFence(
+      'Pick any that apply\n```choice\n{"question": "Which checks?", "options": ["Lint", "Unit", "Typecheck"], "multiSelect": true}\n```',
+    );
+    assert.ok(p);
+    assert.strictEqual(p.multiSelect, true);
+    assert.strictEqual(
+      stripChoiceFence(
+        'Pick any that apply\n```choice\n{"question": "Which checks?", "options": ["Lint", "Unit"], "multiSelect": true}\n```',
+      ),
+      'Pick any that apply',
+    );
+    // An explicit false (or no flag at all) stays a single-select prompt.
+    assert.strictEqual(
+      parseChoiceDetectorJson('{"question": "Q?", "options": ["A", "B"], "multiSelect": false}')?.multiSelect,
+      undefined,
+    );
+    assert.strictEqual(
+      parseChoiceDetectorJson('{"question": "Q?", "options": ["A", "B"], "multiple": true}')?.multiSelect,
+      true,
+    );
+  });
+
   test('tolerates a missing closing fence', () => {
     const p = parseChoiceFence('Want me to continue?\n```choice\n{"question": "Continue?", "options": ["Yes", "No"]}');
     assert.ok(p);

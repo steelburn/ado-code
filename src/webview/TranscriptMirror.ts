@@ -165,6 +165,7 @@ export class TranscriptMirror {
     question: string,
     options: ReadonlyArray<string | { label?: string; value?: string }>,
     requestId?: string,
+    multiSelect?: boolean,
   ): void {
     const labels = (options ?? [])
       .map(option => {
@@ -189,6 +190,7 @@ export class TranscriptMirror {
       labels,
       id || undefined,
       target.choice,
+      multiSelect,
     );
     this.sink({ type: 'transcriptMessage', message: { ...target } });
   }
@@ -300,8 +302,15 @@ export class TranscriptMirror {
     options: string[],
     requestId?: string,
     previous?: RemoteTranscriptChoice,
+    multiSelect?: boolean,
   ): RemoteTranscriptChoice {
     const choice: RemoteTranscriptChoice = { question, options };
+    // A rebuild that does not state the mode (the second noteChoice for the
+    // same prompt, a replayed row) must INHERIT it from the block it replaces;
+    // losing it would turn a multi-select card back into a single-answer one.
+    if (multiSelect === true || (multiSelect === undefined && previous?.multiSelect === true)) {
+      choice.multiSelect = true;
+    }
     const id = requestId ?? previous?.requestId;
     if (id) {
       choice.requestId = id;

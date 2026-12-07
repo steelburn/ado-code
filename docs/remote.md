@@ -152,6 +152,12 @@ one surface while the other has already answered it. And it stays closed: the ho
 answer by request id, so a re-render, a webview reload or a second phone connecting cannot bring
 an answered block back as if it were still waiting.
 
+A **multi-select** block (a `choice` fence carrying `"multiSelect": true`) behaves the
+same on the phone as in the chat: its options are toggles and a *Send answer (n)* button
+posts the picks, joined with `", "` in the order the card offered them, as one message.
+A pick is not an answer — it only lives in the page — so a reload before sending brings
+the card back live and empty rather than half-answered.
+
 Only **answers** reach the phone, not the reasoning that precedes a tool call. An agentic
 iteration narrates itself while it decides what to do next — a frame like *let me check the
 parser* — and those frames used to be mirrored into the transcript, so a trace ran straight

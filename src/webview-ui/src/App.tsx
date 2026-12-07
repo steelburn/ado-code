@@ -680,12 +680,14 @@ function App() {
           // there — which points the run (and the next message) at that session
           // instead of the running one.
           const curKey = msg.sessionId || activeSessionIdRef.current || 'default';
+          const multiSelect = msg.multiSelect === true;
           const req: ConfirmationRequest = {
             requestId: msg.requestId,
-            title: 'Choose an option',
+            title: multiSelect ? 'Choose one or more options' : 'Choose an option',
             description: msg.question,
             options: msg.options,
             isChoice: true,
+            ...(multiSelect ? { multiSelect: true } : {}),
           };
           setConfirmationsBySession(prev => {
             const next = { ...prev, [curKey]: req };

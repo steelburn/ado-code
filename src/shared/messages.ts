@@ -225,7 +225,7 @@ export type ExtensionToWebviewMessage =
   // AI choice prompt: detected question + options from AI response
   // sessionId = the session that ASKED (a turn keeps running when the user
   // switches chats, so its card must not land in the chat on screen).
-  | { type: 'choicePrompt'; requestId: string; question: string; options: Array<{ label: string; value: string }>; sessionId?: string }
+  | { type: 'choicePrompt'; requestId: string; question: string; options: Array<{ label: string; value: string }>; multiSelect?: boolean; sessionId?: string }
   // Task 26: history restore (Q4). `trace` carries the turn's persisted
   // Thinking/Tools record so a reopened session renders like the turn the user
   // watched (reasoning collapsed, tool cards intact).

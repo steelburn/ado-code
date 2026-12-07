@@ -6344,6 +6344,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           choicePrompt.question,
           choicePrompt.options,
           requestId,
+          choicePrompt.multiSelect === true,
         );
         this.pendingChoiceRequestId = requestId;
         // The card belongs to the session that OWNS this turn, which is not
@@ -6356,6 +6357,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           requestId,
           question: choicePrompt.question,
           options: choicePrompt.options,
+          // Multi-select questions answer once with several options; the
+          // webview renders toggles instead of answering on the first click.
+          ...(choicePrompt.multiSelect ? { multiSelect: true as const } : {}),
           sessionId: turnSessionId,
         };
         this.pendingChoiceSessionId = turnSessionId;

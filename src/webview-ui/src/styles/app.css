@@ -1873,6 +1873,18 @@ code {
   justify-content: flex-start;
 }
 
+/* Multi-select choice prompt: a picked option stays visibly "on" and the Send
+   button is the only way to answer, so several picks cost one turn. */
+.consent-card-actions .btn.btn-choice-picked {
+  outline: 2px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: -2px;
+}
+
+.consent-card-actions .btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .consent-card-actions--terminal .btn {
   flex: 1 1 auto;
   min-width: 0;

@@ -25,6 +25,15 @@ export const REMOTE_PROTOCOL_VERSION = 1;
 /** Longest request id we accept from a console; guards memory and logs. */
 export const MAX_REQUEST_ID_LENGTH = 128;
 
+/**
+ * Longest choice answer we accept.
+ *
+ * It could be MAX_REQUEST_ID_LENGTH while every answer was ONE option; a
+ * multi-select answer is the picked labels joined with ", ", so the cap has to
+ * hold several of them.
+ */
+export const MAX_CHOICE_ANSWER_LENGTH = 400;
+
 /** Largest upstream body we will buffer (bytes) before rejecting with 413/400. */
 export const MAX_UPSTREAM_BODY_BYTES = 16 * 1024;
 
@@ -169,6 +178,12 @@ export interface RemoteTurnInfo {
 export interface RemoteTranscriptChoice {
   question: string;
   options: string[];
+  /**
+   * The card takes SEVERAL answers: the console draws the options as toggles
+   * and posts the picks joined with ", " as ONE message, because the host
+   * consumes the answer as plain text (see `ChoicePrompt.multiSelect`).
+   */
+  multiSelect?: boolean;
   /**
    * Identifies the card, so an answer given on EITHER surface can name the
    * block it closes (see `choiceResolved`). Absent on history restored from a
@@ -579,9 +594,9 @@ export function parseDownstream(input: unknown): RemoteParseResult<RemoteDownstr
       if (requestId === null) {
         return reject('choiceResolved.requestId must be a short non-empty string');
       }
-      const answer = readId(body.answer);
+      const answer = readAnswer(body.answer);
       if (answer === null) {
-        return reject('choiceResolved.answer must be a short non-empty string');
+        return reject('choiceResolved.answer must be a non-empty string');
       }
       if (body.source !== 'host' && body.source !== 'remote') {
         return reject("choiceResolved.source must be 'host' or 'remote'");
@@ -743,6 +758,25 @@ function readId(value: unknown): string | null {
   return trimmed;
 }
 
+/**
+ * A choice answer, which unlike an id is free text ("Ship it", or several
+ * labels joined with ", "). An over-long answer is TRUNCATED rather than
+ * refused: what closes the block is an answer being present at all, and
+ * dropping one would resurrect a card the user already dealt with.
+ */
+function readAnswer(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  return trimmed.length > MAX_CHOICE_ANSWER_LENGTH
+    ? trimmed.slice(0, MAX_CHOICE_ANSWER_LENGTH)
+    : trimmed;
+}
+
 function readOptionalNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
@@ -771,7 +805,10 @@ function readTranscriptMessage(value: unknown): RemoteTranscriptMessage | null {
       if (choiceRequestId !== null) {
         parsed.requestId = choiceRequestId;
       }
-      const choiceAnswer = readId(choice.answer);
+      if (choice.multiSelect === true) {
+        parsed.multiSelect = true;
+      }
+      const choiceAnswer = readAnswer(choice.answer);
       if (choiceAnswer !== null) {
         parsed.answer = choiceAnswer;
       }

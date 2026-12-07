@@ -268,6 +268,9 @@ export const CONSOLE_HTML = `<!DOCTYPE html>
     .choice { margin: 10px 0 2px; display: flex; flex-direction: column; gap: 6px; }
     .choice-q { font-weight: 600; font-size: 13px; opacity: .85; }
     .choice-opt { text-align: left; }
+    .choice-hint { font-size: 11.5px; line-height: 1.35; opacity: .65; }
+    .choice-opt.choice-picked { border-color: #2e7d32; font-weight: 600; }
+    .choice-send { align-self: flex-start; font-weight: 600; }
     /* The reply box is PINNED: a phone conversation is read with the thumb at
        the bottom edge, so the thing that answers must live there and never
        scroll away. It sits directly on top of the tab bar, safe area included,
@@ -447,7 +450,7 @@ export const CONSOLE_HTML = `<!DOCTYPE html>
 (function () {
   'use strict';
   var state = { runs: {}, order: [], approvals: {}, approvalOrder: [], turn: null, source: null, connected: false,
-    transcriptOrder: [], transcriptMessages: {}, answered: {}, transcriptTimer: null, plan: null, files: null };
+    transcriptOrder: [], transcriptMessages: {}, answered: {}, picks: {}, transcriptTimer: null, plan: null, files: null };
   var planEl = document.getElementById('plan');
   var goalEl = document.getElementById('goal');
   var changesEl = document.getElementById('changes');
@@ -1396,14 +1399,45 @@ export const CONSOLE_HTML = `<!DOCTYPE html>
       ? state.answered[message.id]
       : (message.choice.answered ? message.choice.answer : undefined);
     var closed = picked !== undefined;
+    // A multi-select card posts its picks as ONE message, so the answer arrives
+    // as the labels joined with ", " and has to be split back open to mark
+    // them. A label that itself holds a comma then simply stays unmarked: the
+    // block is still CLOSED and the answer still readable, which is the right
+    // way to degrade — re-offering it would ask an answered question again.
+    var answeredValues = closed
+      ? String(picked).split(',').map(function (part) { return part.trim(); })
+      : [];
+    var multi = message.choice.multiSelect === true;
+    var picks = state.picks[message.id] || {};
+    var pickCount = 0;
     var html = '<div class="choice">';
     html += '<div class="choice-q">' + esc(message.choice.question || 'Pick an option') + '</div>';
+    if (multi && !closed) {
+      html += '<div class="choice-hint">Pick as many as apply, then send.</div>';
+    }
     for (var optionIndex = 0; optionIndex < message.choice.options.length; optionIndex++) {
       var option = String(message.choice.options[optionIndex]);
+      if (multi) {
+        // A pick is NOT an answer: it toggles in place and only Send posts
+        // (see the transcript click handler), so the turn starts exactly once.
+        var on = picks[option] === true;
+        if (on && !closed) { pickCount++; }
+        var pickMark = closed ? (answeredValues.indexOf(option) >= 0 ? ' ✓' : '') : (on ? ' ☑' : ' ☐');
+        html += '<button type="button" class="act choice-opt' + (on && !closed ? ' choice-picked' : '') +
+          '" data-pick="' + esc(option) + '" data-msg="' + esc(message.id) + '"' +
+          (closed ? '' : ' aria-pressed="' + (on ? 'true' : 'false') + '"') +
+          (closed ? ' disabled' : '') + '>' + esc(option) + esc(pickMark) + '</button>';
+        continue;
+      }
       var answered = closed && String(picked) === option;
       var disabled = closed ? ' disabled' : '';
       var mark = answered ? ' ✓' : '';
       html += '<button type="button" class="act choice-opt" data-choice="' + esc(option) + '" data-msg="' + esc(message.id) + '"' + esc(disabled) + '>' + esc(option) + esc(mark) + '</button>';
+    }
+    if (multi && !closed) {
+      html += '<button type="button" class="act choice-send" data-choice-send="1" data-msg="' + esc(message.id) + '"' +
+        (pickCount ? '' : ' disabled') + '>' +
+        (pickCount > 1 ? 'Send answer (' + (pickCount) + ')' : 'Send answer') + '</button>';
     }
     html += '</div>';
     return html;
@@ -1724,16 +1758,16 @@ export const CONSOLE_HTML = `<!DOCTYPE html>
   setInterval(tickApprovalTimers, 1000);
   setInterval(tickTools, 1000);
 
-  // Tapping a choice in the mirrored thread answers it the same way the
-  // desktop card does: the option becomes the next user message.
-  transcriptEl.addEventListener('click', function (event) {
-    var target = event.target;
-    var button = target && target.closest ? target.closest('button[data-choice]') : null;
-    if (!button || button.disabled) { return; }
-    var option = button.getAttribute('data-choice');
-    var messageId = button.getAttribute('data-msg');
-    button.disabled = true;
-    state.answered[messageId] = option;
+  /**
+   * Record an answer and post it as the next user message.
+   *
+   * Both card shapes end here: only the way the answer is COLLECTED differs
+   * (one tap, or a set of picks then Send), because the host consumes it as
+   * plain text either way.
+   */
+  function answerChoice(messageId, answer) {
+    state.answered[messageId] = answer;
+    delete state.picks[messageId];
     renderTranscript();
     // NAME the card we answered. The host closes the desktop card from this id,
     // so a phone that tapped an older card cannot close the newest one.
@@ -1741,12 +1775,72 @@ export const CONSOLE_HTML = `<!DOCTYPE html>
     var choiceRequestId = answeredMessage && answeredMessage.choice
       ? answeredMessage.choice.requestId
       : undefined;
-    sendChat(option, function (ok, payload) {
+    sendChat(answer, function (ok, payload) {
       if (ok) { return; }
       delete state.answered[messageId];
       renderTranscript();
       showBanner((payload && payload.error) || 'VS Code refused that choice.', true);
     }, choiceRequestId);
+  }
+
+  /**
+   * Toggle one option of a multi-select card.
+   *
+   * Updated in place: the picks live in state.picks and re-rendering the whole
+   * thread for a checkbox would scroll a long conversation away on a phone.
+   * They are deliberately NOT persisted — an unsent pick is not an answer, so
+   * after a reload the card comes back live and empty, like the desktop card.
+   */
+  function togglePick(button) {
+    var option = button.getAttribute('data-pick');
+    var messageId = button.getAttribute('data-msg');
+    var picks = state.picks[messageId] || (state.picks[messageId] = {});
+    var on = picks[option] !== true;
+    if (on) { picks[option] = true; } else { delete picks[option]; }
+    button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) { button.classList.add('choice-picked'); } else { button.classList.remove('choice-picked'); }
+    var card = button.closest ? button.closest('.choice') : null;
+    var sendButton = card ? card.querySelector('button[data-choice-send]') : null;
+    if (!sendButton) { return; }
+    var count = Object.keys(picks).length;
+    sendButton.disabled = count === 0;
+    sendButton.textContent = count > 1 ? 'Send answer (' + (count) + ')' : 'Send answer';
+  }
+
+  // Tapping a single-select choice in the mirrored thread answers it the same
+  // way the desktop card does: the option becomes the next user message. A
+  // multi-select card works differently on purpose — its options only toggle,
+  // and the Send button beside them is what answers.
+  transcriptEl.addEventListener('click', function (event) {
+    var target = event.target;
+    var pickButton = target && target.closest ? target.closest('button[data-pick]') : null;
+    if (pickButton) {
+      if (!pickButton.disabled) { togglePick(pickButton); }
+      return;
+    }
+    var sendButton = target && target.closest ? target.closest('button[data-choice-send]') : null;
+    if (sendButton) {
+      if (sendButton.disabled) { return; }
+      var sendMessageId = sendButton.getAttribute('data-msg');
+      var sendMessage = state.transcriptMessages[sendMessageId];
+      if (!sendMessage || !sendMessage.choice) { return; }
+      var picks = state.picks[sendMessageId] || {};
+      // OFFERED order, not tap order: the answer then reads the way the card
+      // displayed it, and the same picks always produce the same message.
+      var chosen = [];
+      for (var pickIndex = 0; pickIndex < sendMessage.choice.options.length; pickIndex++) {
+        var value = String(sendMessage.choice.options[pickIndex]);
+        if (picks[value] === true) { chosen.push(value); }
+      }
+      if (!chosen.length) { return; }
+      sendButton.disabled = true;
+      answerChoice(sendMessageId, chosen.join(', '));
+      return;
+    }
+    var button = target && target.closest ? target.closest('button[data-choice]') : null;
+    if (!button || button.disabled) { return; }
+    button.disabled = true;
+    answerChoice(button.getAttribute('data-msg'), button.getAttribute('data-choice'));
   });
 
   var composerForm = document.getElementById('composer');

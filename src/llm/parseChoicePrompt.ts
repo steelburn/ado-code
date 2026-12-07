@@ -21,6 +21,12 @@ import { LlmMessage } from './types';
 export interface ChoicePrompt {
   question: string;
   options: Array<{ label: string; value: string }>;
+  /**
+   * True when more than one option may apply, so the chat card renders
+   * toggles and answers once with every picked option instead of answering on
+   * the first click.
+   */
+  multiSelect?: boolean;
 }
 
 export function parseChoicePrompt(text: string): ChoicePrompt | null {
@@ -157,7 +163,15 @@ export function parseChoiceDetectorJson(raw: string): ChoicePrompt | null {
         .map((o: string) => { const label = o.trim().slice(0, 160); return { label, value: label }; })
     : [];
   if (!question || options.length < 2 || options.length > 6) return null;
-  return { question: question.slice(0, 400), options };
+  // A multi-select prompt ("multiSelect": true, or the `multiple`/`multi`
+  // spellings models volunteer) lets one answer combine several options. Only
+  // an explicit true counts: the flag is absent for the normal single-select
+  // prompt, which keeps the answer-on-first-click behaviour.
+  const multiSelect =
+    parsed?.multiSelect === true || parsed?.multiple === true || parsed?.multi === true;
+  const prompt: ChoicePrompt = { question: question.slice(0, 400), options };
+  if (multiSelect) prompt.multiSelect = true;
+  return prompt;
 }
 
 /**

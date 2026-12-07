@@ -2,6 +2,20 @@
 
 All notable changes to ADO Code will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Questions from the model can take more than one answer.** A `choice` fence may
+  now carry `"multiSelect": true` (the `multiple` / `multi` spellings are accepted
+  too); the card renders the options as ☐/☑ toggles with a *Send answer (n)* button
+  and posts every picked option as ONE follow-up message. Single-select prompts keep
+  answering on the first click, and the picked options are sent in the order they
+  were offered, not in click order. The remote console's mirrored card takes several
+  answers too — its options toggle and its *Send answer (n)* button posts them joined
+  with `", "` — so answering from the phone produces the same message the desktop
+  card would have sent. The answer cap on the wire was raised from 128 to 400
+  characters to hold a joined answer (`MAX_CHOICE_ANSWER_LENGTH`).
+
 ## [0.8.11] - 2026-12-07
 
 ### Added

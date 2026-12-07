@@ -114,6 +114,42 @@ suite('shared/remoteChoiceSync — the wire carries "this card is answered"', ()
     }
   });
 
+  test('a multi-select block keeps its flag and a long joined answer survives the wire', () => {
+    const joined = 'Lint, Unit tests, Typecheck, Electron smoke test';
+    const parsed = parseDownstream(JSON.stringify({
+      type: 'transcript',
+      sessionId: 'session-1',
+      messages: [
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: 'Pick any that apply',
+          choice: {
+            question: 'Which checks?',
+            options: ['Lint', 'Unit tests', 'Typecheck', 'Electron smoke test'],
+            multiSelect: true,
+            answered: true,
+            answer: joined,
+          },
+        },
+        {
+          id: 'a2',
+          role: 'assistant',
+          content: 'One of these',
+          choice: { question: 'Which branch?', options: ['main', 'release'] },
+        },
+      ],
+    }));
+    assert.strictEqual(parsed.ok, true, parsed.ok ? '' : parsed.error);
+    if (!parsed.ok) {
+      return;
+    }
+    const messages = (parsed.value as any).messages;
+    assert.strictEqual(messages[0].choice.multiSelect, true, 'the phone must know the card takes several answers');
+    assert.strictEqual(messages[0].choice.answer, joined, 'a joined answer must not be cut at the id length');
+    assert.strictEqual(messages[1].choice.multiSelect, undefined, 'a single-answer card stays single-answer');
+  });
+
   test('the upstream /chat call carries the choice it answers', () => {
     const protocol = readSource(path.join('src', 'remote', 'RemoteServer.ts'));
     assert.match(
@@ -131,6 +167,37 @@ suite('shared/remoteChoiceSync — TranscriptMirror closes the answered block', 
     const mirror = new TranscriptMirror((event: any) => events.push(event), () => 'session-1');
     return { mirror, events };
   }
+
+  test('noteChoice forwards multiSelect, and a joined answer closes the block', () => {
+    const { mirror, events } = make();
+    mirror.noteAssistant(undefined, 'Pick any that apply', true);
+    mirror.noteChoice('Which checks?', ['Lint', 'Unit tests'], 'choice-multi', true);
+
+    const noted = events.filter(event => event.type === 'transcriptMessage').pop();
+    assert.strictEqual(noted.message.choice.multiSelect, true, 'the mirrored card must carry the mode');
+
+    // A second noteChoice for the same prompt (a retry, a replayed turn) keeps
+    // it: the block it replaces already answers several options.
+    mirror.noteChoice('Which checks?', ['Lint', 'Unit tests'], 'choice-multi');
+    const renoted = events.filter(event => event.type === 'transcriptMessage').pop();
+    assert.strictEqual(renoted.message.choice.multiSelect, true, 'inherited from the block it replaces');
+
+    mirror.resolveChoice('choice-multi', 'Lint, Unit tests', 'remote');
+    const closed = events.filter(event => event.type === 'choiceResolved').pop();
+    assert.strictEqual(closed.answer, 'Lint, Unit tests', 'the joined answer is what closes it');
+    const snapshot = mirror.snapshot().messages[0];
+    assert.strictEqual(snapshot.choice?.answered, true);
+    assert.strictEqual(snapshot.choice?.multiSelect, true);
+  });
+
+  test('a single-answer block is mirrored without the multiSelect field', () => {
+    const { mirror, events } = make();
+    mirror.noteAssistant(undefined, 'Which branch?', true);
+    mirror.noteChoice('Which branch?', ['main', 'release'], 'choice-single');
+
+    const noted = events.filter(event => event.type === 'transcriptMessage').pop();
+    assert.strictEqual('multiSelect' in (noted.message.choice || {}), false);
+  });
 
   test('resolveChoice marks the block answered, re-publishes and announces it', () => {
     const { mirror, events } = make();
@@ -343,6 +410,8 @@ suite('shared/remoteChoiceSync — a remote consent answer clears the desktop ca
 
 suite('shared/remoteChoiceSync — the browser halves agree on the contract', () => {
   test('the console page handles choiceResolved and closes every option', () => {
+    assert.match(CONSOLE_HTML, /data-pick="/, 'a multi-select option must be a toggle, not an answer');
+    assert.match(CONSOLE_HTML, /data-choice-send="1"/, 'and the picks must be sent by a Send button');
     assert.match(CONSOLE_HTML, /case 'choiceResolved'/, 'the console must listen for it');
     assert.match(CONSOLE_HTML, /function markChoiceAnswered\(/, 'and mark the block answered');
     assert.match(
