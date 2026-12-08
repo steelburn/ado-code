@@ -27,6 +27,10 @@ export interface AdoCodeSettings {
   mode: 'inline' | 'plan' | 'act';
   /** Max agentic loop iterations per chat turn (config key 'act.toolBudget' — legacy name kept). */
   actMaxIterations: number;
+  /** Ceiling on the estimated tokens ONE turn may spend (0 = no ceiling). */
+  actMaxRunTokens: number;
+  /** Ceiling on the wall-clock seconds ONE turn may run (0 = no ceiling). */
+  actMaxRunSeconds: number;
   actTerminalAllowlist: string[];
   gitRequireGitRepo: boolean;
   gitCreateBranchOnTaskStart: boolean;
@@ -101,6 +105,8 @@ export function getSettings(): AdoCodeSettings {
     llmModeReasoningEffort: config.get<Record<string, string>>('llm.modeReasoningEffort', {}),
     mode: config.get<'inline' | 'plan' | 'act'>('mode', 'inline'),
     actMaxIterations: config.get<number>('act.toolBudget', DEFAULT_MAX_ITERATIONS),
+    actMaxRunTokens: nonNegative(config.get<unknown>('act.maxRunTokens', 0)),
+    actMaxRunSeconds: nonNegative(config.get<unknown>('act.maxRunSeconds', 0)),
     actTerminalAllowlist: config.get<string[]>('act.terminalAllowlist', ['npm test', 'npm run lint', 'git diff', 'git status']),
     gitRequireGitRepo: config.get<boolean>('git.requireGitRepo', true),
     gitCreateBranchOnTaskStart: config.get<boolean>('git.createBranchOnTaskStart', true),
@@ -254,6 +260,16 @@ export const STALE_SETTINGS_MANIFEST_HINT =
   'ADO Code settings added by the update are not registered in this window yet. Reload the window, then save again.';
 
 const UNREGISTERED_SETTING_PATTERN = /is not a registered configuration/i;
+
+/**
+ * A configured number, clamped to a ceiling of "off" for anything unusable:
+ * a ceiling of 0 disables the check, so a malformed value can never turn a
+ * turn into a zero-budget run.
+ */
+function nonNegative(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
 
 /** True when a settings write was refused because the window's registry is stale. */
 export function isUnregisteredSettingError(err: unknown): boolean {

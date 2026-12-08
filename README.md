@@ -31,6 +31,7 @@ a review gate that inspects the turn’s own diff before accepting a clean finis
 - In-chat confirmation cards: task start, mode switch, and other prompts render as styled cards inside the chat
 - **Visible agentic turn records**: Reasoning streams as “Thinking” blocks that stay between the tool batches they introduced, and a finished turn keeps its whole ordered record in the thread — every thinking block and tool card visible (collapsible), followed by the answer
 - **Two-sided chat layout**: AI responses on the left; your messages on the right as compact bubbles
+- **Cost and time ceilings, not just iterations**: `adoCode.act.maxRunTokens` caps the estimated tokens one turn may spend and `adoCode.act.maxRunSeconds` caps its wall clock (both `0` = off). The ceilings are checked before each model round-trip, so a runaway turn stops at the ceiling and closes with a summary of what it did and how to resume — sending "continue" picks up with a fresh budget
 - **Iteration budget = model round-trips, and maxed-out turns conclude**: `adoCode.act.toolBudget` counts model round-trips (a thinking step that fires several parallel tools is one iteration, not one per tool), and a turn that exhausts the budget ends with the AI explaining in the chat that it hit the limit and summarizing progress — never a bare error
 - **AI choice detection**: When the AI asks you to choose, options appear as clickable buttons — clicking one sends the option as a follow-up message; natural-language offers ("Want me to …?") are parsed via an optional cheap model (`adoCode.llm.choiceDetectionModel`), and long options stack as full-width rows
 - **Reorganized Configuration UI**: Settings are grouped into navigable sidebar categories — Connection, AI & Modes, Permissions, Workflow, and Integrations — each with a setting-count badge, so you can jump straight to what you need instead of scrolling. The Advanced toggle gates a dedicated **Advanced** category: per-mode model selection, capability overrides, the choice detection model, and native token counting
@@ -138,6 +139,8 @@ The **Advanced Configuration** toggle in the sidebar enables the Advanced catego
 | `adoCode.act.terminalAllowlist` | Allowed command prefixes in act mode |
 | `adoCode.act.reviewContext` | What the turn-end review of the diff sees: `fresh` (default — the task and the diff only) or `conversation` (replay the whole turn) |
 | `adoCode.act.reviewModel` | Model that answers the turn-end review; empty = the model that ran the turn (same endpoint and API key) |
+| `adoCode.act.maxRunTokens` | Ceiling on the estimated tokens one chat turn may spend; `0` = no ceiling. A turn that crosses it stops before its next model round-trip and closes with a summary |
+| `adoCode.act.maxRunSeconds` | Ceiling on the wall-clock seconds one chat turn may run; `0` = no ceiling |
 | `adoCode.consent.harmlessAutoApprove` | Auto-approve harmless (read-only) terminal commands immediately — no consent card, no countdown (default `false`) |
 | `adoCode.consent.autoApproveTools` | Tool names or glob patterns (`read_*`, `get_*`, `edit_file`) that skip the consent prompt in inline/act modes (default `[]`) |
 | `adoCode.yolo.pushApproval` | Require approval before pushing to the remote repo (`push_worktree` / `git push`) even in YOLO mode (default `true`) |

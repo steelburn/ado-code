@@ -1,4 +1,5 @@
 import type { TurnSignals } from '../shared/turnSignals';
+import type { RunBudgetStop } from './runBudget';
 
 export type LlmProviderType = 'openai' | 'anthropic';
 
@@ -105,6 +106,9 @@ export interface LlmAgenticResult {
   reachedIterationLimit?: boolean;
   /** True when the loop was terminated early due to a detected degenerate tool loop. */
   loopDetected?: boolean;
+  /** Set when a per-run ceiling (tokens or wall-clock time) stopped the turn
+   *  early. The text is then a deterministic conclusion, not a model reply. */
+  budgetStop?: RunBudgetStop;
   /** Per-turn counters of the corrective signals this loop emitted (see
    *  `shared/turnSignals`). Optional so existing callers stay valid; the
    *  outcome counters fall back to zeros when it is absent. */

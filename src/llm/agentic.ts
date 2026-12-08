@@ -3,6 +3,8 @@ import { LlmMessage, LlmTool, ToolCall, LlmAgenticResult } from './types';
 import { ToolExecutor } from './tools';
 import { logger } from '../services/logger';
 import { DEFAULT_MAX_ITERATIONS, INTERNAL_TODO_TOOLS, MAX_INTERNAL_ITERATIONS } from '../shared/agenticLimits';
+import { RunBudget, RunBudgetSnapshot, RunBudgetStop, describeRunBudgetStop } from './runBudget';
+import { countMessageTokens, countTokens } from './context/tokenCounter';
 import { TurnSignals, emptyTurnSignals, isToolErrorResult, isTruncatedResult } from '../shared/turnSignals';
 import {
   REFLECTION_BONUS_ITERATIONS,
@@ -134,6 +136,31 @@ function fallbackLimitConclusion(maxIterations: number, executedCalls: ToolCall[
     'Tell me to continue and I will pick up where I left off — or raise the Iteration budget',
     '(`adoCode.act.toolBudget` in Settings → ADO Code → Act) and ask again.',
   ].filter(Boolean).join(' ');
+}
+
+/**
+ * Deterministic conclusion used when a per-run ceiling is crossed. There is
+ * deliberately NO extra round-trip: paying more tokens to announce that the
+ * token ceiling was reached would defeat the purpose. The next turn starts
+ * with a fresh budget and resumes from the goal and to-do list.
+ */
+function budgetConclusion(
+  stop: RunBudgetStop,
+  snapshot: RunBudgetSnapshot,
+  executedCalls: ToolCall[],
+  iterations: number,
+): string {
+  const calls = executedCalls.length;
+  const resumeHint = stop.kind === 'tokens'
+    ? 'Raise `adoCode.act.maxRunTokens` (0 turns the ceiling off), or send "continue"'
+    : 'Raise `adoCode.act.maxRunSeconds` (0 turns the ceiling off), or send "continue"';
+  return [
+    `I stopped this turn at ${describeRunBudgetStop(stop)} before the work was complete.`,
+    `${iterations} model round-trip${iterations === 1 ? '' : 's'} and ${calls} tool call${calls === 1 ? '' : 's'}` +
+      ` were spent (${snapshot.tokens.toLocaleString('en-US')} estimated tokens, ${snapshot.seconds}s).`,
+    'Everything the tools did is still on disk and recorded in the goal and to-do list.',
+    `${resumeHint} to resume from here — the next turn gets a fresh budget.`,
+  ].join(' ');
 }
 
 /**
@@ -560,6 +587,11 @@ export async function runAgenticChat(
     // optionally which model answers it.
     reviewContext?: ReviewContext;
     reviewModel?: string;
+    // Per-run ceilings: a maximum of estimated tokens and of wall-clock seconds
+    // for THIS turn. 0 / absent = no ceiling (the default), so behaviour is
+    // unchanged unless the user configures a budget.
+    maxRunTokens?: number;
+    maxRunSeconds?: number;
     // Interrupt-on-message: returns the AbortSignal for the tool ABOUT to run.
     // A fresh signal per call lets a new user message cancel only the in-flight
     // tool (without aborting the whole turn). Absent → no interruption.
@@ -611,10 +643,28 @@ export async function runAgenticChat(
     steeringMessages: signals.steeringMessages,
   });
   let internalIterations = 0; // internal-only round-trips (capped for safety)
+  // The iteration budget bounds ROUND-TRIPS, not cost or elapsed time. This is
+  // the accounting that does: the clock starts now, before the first request.
+  const budget = new RunBudget({ maxTokens: options?.maxRunTokens, maxSeconds: options?.maxRunSeconds });
   while (
     billableIterations < maxIterations + reflectionBonus + reviewBonus &&
     internalIterations < MAX_INTERNAL_ITERATIONS
   ) {
+    // Checked BEFORE the next round-trip, so crossing a ceiling costs nothing
+    // further. A turn that already produced its final answer returned from the
+    // body and never reaches this point — that work is kept, not thrown away.
+    const budgetStop = budget.check();
+    if (budgetStop) {
+      logger.warn(`agentic: stopping the turn at the ${budgetStop.kind} ceiling ` +
+        `(used ${budgetStop.used} of ${budgetStop.limit})`);
+      return {
+        text: budgetConclusion(budgetStop, budget.snapshot(), allToolCalls, i),
+        toolCalls: allToolCalls,
+        iterations: i,
+        budgetStop,
+        signals,
+      };
+    }
     // Count every round-trip, not only the billable ones: a final text-only call
     // still cost the turn a request, and `signals.iterations` is what the outcome
     // counters and the subagent report read.
@@ -635,6 +685,12 @@ export async function runAgenticChat(
     if (stubbed > 0) logger.debug(`agentic: compacted ${stubbed} older tool result(s) to save context`);
 
     const { text, toolCalls, stopReason } = await client.chatWithTools(messages, executor.tools, signal);
+    // Charge this round-trip against the per-run ceilings: input is the message
+    // array the provider just received, output is the reply text plus the
+    // tool-call arguments (which the model also paid for).
+    const outputTokens = countTokens(text ?? '')
+      + toolCalls.reduce((sum, call) => sum + countTokens(JSON.stringify(call.arguments ?? {})), 0);
+    budget.charge(countMessageTokens(messages), outputTokens);
     // Surface the iteration's reasoning/thinking text (if any) — the loop
     // otherwise stays silent until the final result. `final` marks the
     // terminal answer (no further tools), which the host renders as the
@@ -655,6 +711,9 @@ export async function runAgenticChat(
           context: options.reviewContext,
           model: options.reviewModel,
         });
+      // A diff review is one of the most expensive requests a turn makes, so
+      // its round-trip is charged as well.
+      budget.charge(countMessageTokens(messages), countTokens(resume ?? ''));
       if (resume) {
         // The proposed completion is thinking, not the answer — sending it as
         // final would hand the user a reply the loop is about to contradict.

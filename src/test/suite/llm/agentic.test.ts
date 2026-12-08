@@ -117,6 +117,62 @@ suite('OpenAiProvider chatWithTools', () => {
     assert.ok(result.text.includes('maximum of 3 iterations'), `unexpected conclusion: ${result.text}`);
   });
 
+  test('a per-run token ceiling stops the turn before its next round-trip', async () => {
+    const bodies: any[] = [];
+    const fetchStub = async (_url: any, init: any) => {
+      bodies.push(JSON.parse(init.body));
+      // Always asks for another tool call: without a ceiling this loop would
+      // keep going until the iteration budget.
+      return jsonResponse({
+        choices: [{ message: { role: 'assistant', content: '', tool_calls: [
+          { id: `call_${bodies.length}`, type: 'function', function: { name: 'echo', arguments: '{"value":"x"}' } },
+        ] } }],
+      });
+    };
+    (globalThis as any).fetch = fetchStub;
+
+    const client = new LlmClient(config);
+    const result = await runAgenticChat(client, stubExecutor(), [{ role: 'user', content: 'go' }], undefined, 50, undefined, { maxRunTokens: 1 });
+
+    // ONE request: the ceiling is checked before the next round-trip, so the
+    // stop itself costs nothing.
+    assert.strictEqual(bodies.length, 1, "the loop must not spend a second request");
+    assert.strictEqual(result.budgetStop?.kind, 'tokens');
+    assert.strictEqual(result.budgetStop?.limit, 1);
+    assert.strictEqual(result.iterations, 1);
+    assert.strictEqual(result.toolCalls.length, 1);
+    assert.strictEqual(result.reachedIterationLimit, undefined, 'a budget stop is not an iteration stop');
+    // The conclusion names the ceiling, the spend, and the setting that raises it.
+    assert.ok(result.text.includes('token ceiling'), `unexpected conclusion: ${result.text}`);
+    assert.ok(result.text.includes('adoCode.act.maxRunTokens'), `unexpected conclusion: ${result.text}`);
+  });
+
+  test('a ceiling that is never crossed leaves the turn alone', async () => {
+    let requests = 0;
+    const fetchStub = async () => {
+      requests++;
+      if (requests === 1) {
+        return jsonResponse({
+          choices: [{ message: { role: 'assistant', content: '', tool_calls: [
+            { id: 'call_1', type: 'function', function: { name: 'echo', arguments: '{"value":"hi"}' } },
+          ] } }],
+        });
+      }
+      return jsonResponse({ choices: [{ message: { role: 'assistant', content: 'All done.' } }] });
+    };
+    (globalThis as any).fetch = fetchStub;
+
+    const client = new LlmClient(config);
+    const result = await runAgenticChat(client, stubExecutor(), [{ role: 'user', content: 'go' }], undefined, 10, undefined, {
+      maxRunTokens: 10_000_000,
+      maxRunSeconds: 3_600,
+    });
+
+    assert.strictEqual(result.budgetStop, undefined);
+    assert.strictEqual(result.text, 'All done.');
+    assert.strictEqual(result.iterations, 2);
+  });
+
 
   test('the wrap-up may record goal / to-do state before it concludes', async () => {
     const bodies: any[] = [];

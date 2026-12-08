@@ -1434,6 +1434,18 @@
           "default": "fresh",
           "markdownDescription": "Where the turn-end review of the diff gets its context. `fresh` sends only the task and the diff to a reviewer that never saw the turn — it cannot defend a choice it already made. `conversation` replays the whole turn, which is the pre-0.9.0 behaviour."
         },
+        "adoCode.act.maxRunTokens": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "Ceiling on the estimated **tokens** one chat turn may spend. 0 = no ceiling. When a turn crosses it the loop stops before its next model round-trip and closes with a summary instead of more tool calls — the next turn starts with a fresh budget. The count is an estimate (~4 characters per token) unless `adoCode.llm.useNativeTokenCounting` is on."
+        },
+        "adoCode.act.maxRunSeconds": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "Ceiling on the wall-clock **seconds** one chat turn may run. 0 = no ceiling. Checked before each model round-trip, so a long-running turn closes with a summary of what it did instead of continuing."
+        },
         "adoCode.act.reviewModel": {
           "type": "string",
           "default": "",

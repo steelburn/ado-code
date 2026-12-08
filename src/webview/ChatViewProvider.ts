@@ -6248,6 +6248,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         // and the diff, and an optional separate model answers it.
         reviewContext: getSettings().reviewContext,
         reviewModel: getSettings().reviewModel || undefined,
+        // Per-run cost and time ceiling: 0 means "no ceiling", so a default
+        // install behaves exactly as before.
+        maxRunTokens: getSettings().actMaxRunTokens,
+        maxRunSeconds: getSettings().actMaxRunSeconds,
         // Interrupt-on-message: the loop asks, per tool call, for the signal to
         // cancel it. Recreate the controller once a previous signal was consumed
         // so a later tool in the same turn is not born already-cancelled.

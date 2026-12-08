@@ -5,6 +5,14 @@ All notable changes to ADO Code will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **A turn can no longer spend unbounded money or time.** Two optional ceilings
+  close the gap the iteration budget leaves open: `adoCode.act.maxRunTokens`
+  caps the estimated tokens one turn may spend and `adoCode.act.maxRunSeconds`
+  caps its wall clock (both default to 0 = off). Every model round-trip — and
+  the review round-trip — is charged, and the ceilings are checked *before* the
+  next round-trip, so a turn that crosses one stops immediately and closes with
+  a summary of what it did, what it spent and how to resume; sending "continue"
+  resumes the work with a fresh budget.
 - **The turn-end review is independent of the turn that wrote the diff.** By
   default the reviewer now gets a fresh context holding only the task and the
   diff — not the transcript, not the tool output, not the model's own narration

@@ -29,6 +29,8 @@ function settingsWith(partial: Partial<AdoCodeSettings>): AdoCodeSettings {
     llmModeReasoningEffort: {},
     mode: 'inline',
     actMaxIterations: 20,
+    actMaxRunTokens: 0,
+    actMaxRunSeconds: 0,
     actTerminalAllowlist: [],
     gitRequireGitRepo: true,
     gitCreateBranchOnTaskStart: true,

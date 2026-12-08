@@ -80,7 +80,7 @@ and plausible. That shipped too, as a routing change rather than a new agent: th
 review runs in a fresh context holding only the task and the diff, and
 `adoCode.act.reviewModel` sends it to a different model on the same endpoint.
 
-### 3. Per-run cost and time ceiling
+### 3. Per-run cost and time ceiling — shipped
 
 **Buys:** removes the only ungoverned resource in the loop.
 **Cost:** small — token accounting exists in `tokenCounter.ts`; the loop already
@@ -90,6 +90,14 @@ counts iterations.
 Iterations are capped, money is not. A per-run token budget with the same
 graceful-exhaustion behaviour as `reachedIterationLimit` would close the gap, and
 the "conclude normally" path is already written.
+
+**Shipped.** `src/llm/runBudget.ts` is the accounting half: the loop charges
+every model round-trip (and the review round-trip) with its estimated input and
+output tokens, then checks both ceilings before its next round-trip — so crossing
+one costs nothing further. `adoCode.act.maxRunTokens` and
+`adoCode.act.maxRunSeconds` default to 0 (off). The stop is deterministic rather
+than a wrap-up round-trip, and the estimate is the local `tokenCounter.ts`
+heuristic, not provider billing.
 
 ### 4. Cheap-model offloading for compaction
 

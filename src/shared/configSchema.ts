@@ -46,6 +46,8 @@ export const CONFIG_SETTING_KEYS = [
   'act.toolBudget',
   'act.reviewContext',
   'act.reviewModel',
+  'act.maxRunTokens',
+  'act.maxRunSeconds',
   'act.terminalAllowlist',
   'changelog.enabled',
   'changelog.autoCommit',

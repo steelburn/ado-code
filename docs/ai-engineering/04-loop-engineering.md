@@ -24,6 +24,25 @@ Code's own bookkeeping tools (`set_goal`, `update_todo_list`) are exempt
 (`CHANGELOG.md:791`). Both choices make the budget mean "steps of thinking"
 instead of "arbitrary counter that a batching change will silently multiply".
 
+### Cost and time, not just steps
+
+The iteration budget bounds *round-trips*; it says nothing about how much a
+round-trip costs or how long the turn runs. Two optional ceilings close that gap
+(`src/llm/runBudget.ts`): `adoCode.act.maxRunTokens` (estimated tokens for one
+turn) and `adoCode.act.maxRunSeconds` (wall clock). Both default to 0 — off —
+because the right ceiling depends on the model's price and the user's patience.
+
+The loop charges every model round-trip against the budget: input is the message
+array the provider just received, output is the reply text plus the tool-call
+arguments. The review round-trip is charged too. The ceilings are checked
+**before** the next round-trip, so crossing one costs nothing further, and a turn
+that already produced its final answer keeps it. The token figure is the same
+local estimate `tokenCounter.ts` uses for the context budget — it exists to stop a
+runaway run, not to invoice one. The stop is deterministic (no wrap-up
+round-trip): spending more tokens to announce that the token ceiling was reached
+would defeat the point. The subagent loops keep their own small iteration cap and
+are not charged against the parent turn.
+
 ## Exhaustion is graceful, not an error
 
 Hitting the budget does not throw and does not drop the work. The loop ends with
