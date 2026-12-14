@@ -1854,7 +1854,6 @@
     ]
   },
   "devDependencies": {
-    "@types/glob": "^8.1.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
@@ -1863,7 +1862,7 @@
     "@vscode/test-electron": "^3.1.0",
     "esbuild": "^0.28.1",
     "eslint": "^8.56.0",
-    "glob": "^13.0.6",
+    "glob": "^15.0.3",
     "husky": "^9.1.7",
     "lint-staged": "^17.3.0",
     "mocha": "^11.7.6",
@@ -1871,6 +1870,7 @@
     "zod": "^3.23.0"
   },
   "overrides": {
+    "cross-spawn": "^7.1.2",
     "mocha": {
       "diff": "^9.0.0",
       "serialize-javascript": "^7.0.7"

@@ -22,6 +22,10 @@
     "webpack": "^5.89.0",
     "webpack-cli": "^5.1.0"
   },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "terser": "^5.51.4"
+  },
   "scripts": {
     "build": "webpack --mode production",
     "build:probe": "webpack --config webpack.probe.config.js",
