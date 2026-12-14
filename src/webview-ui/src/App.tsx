@@ -39,6 +39,11 @@ interface SanitizedConfig {
   llmModel: string;
   mode?: 'inline' | 'plan' | 'act' | 'yolo';
   configured: boolean;
+  /**
+   * Set by the host when a menu re-run opens the wizard on an install that was
+   * already configured: closing it without saving must be possible there.
+   */
+  wizardDismissable?: boolean;
   /** ADO is optional — false when the user skipped it in the setup wizard. */
   adoConfigured?: boolean;
   /**
@@ -141,6 +146,10 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<SanitizedConfig | null>(null);
+  // True between "Save & Continue" and the host's refreshed config. Every save
+  // attempt ends with that message (success AND failure), so it doubles as the
+  // "stop spinning" signal — without it a slow save looks like a dead button.
+  const [configSaving, setConfigSaving] = useState(false);
   // Startup watchdog. The view below renders a spinner until the host posts its
   // first `config`; if that never arrives (host still activating, a config build
   // that failed, a stalled disk) the user must not be left with an unlabelled
@@ -569,6 +578,10 @@ function App() {
           disarmProjectsWatchdog();
           setProjectsLoading(false);
           setModelsLoading(false);
+          // A failed save must never leave the wizard latched on "Saving…":
+          // the host reports the failure as an error and does not re-post the
+          // config on every failure path, so the button would stay dead.
+          setConfigSaving(false);
           // An error ends the turn — no consent prompt can still be pending.
           setConsent(null);
           // Flush any partially streamed answer into the thread (it was
@@ -702,6 +715,7 @@ function App() {
           // Persisted default for what happens when you send while busy.
           if (cfg.chatInputWhileBusy) setInputWhileBusy(cfg.chatInputWhileBusy);
           setConfig(cfg);
+          setConfigSaving(false);
           // Sync the Chat|Plan|Act toggle with the persisted setting (the
           // webview reloads fresh, but the host kept the stored mode).
           if (cfg.mode) setMode(cfg.mode);
@@ -1168,6 +1182,7 @@ function App() {
     llmApiKey?: string;
     llmModel?: string;
   }) => {
+    setConfigSaving(true);
     vscode.postMessage({ type: 'updateConfig', config: form });
   }, []);
 
@@ -1331,6 +1346,15 @@ function App() {
     vscode.postMessage({ type: 'selectProject', projectName });
   }, []);
 
+  // Closing a RE-RUN wizard leaves the stored settings untouched: the host only
+  // marks the payload dismissable when the install really was configured, and it
+  // still carries those values, so flipping `configured` back here restores the
+  // previous surface without inventing a state the host does not have.
+  const handleCancelWizard = useCallback(() => {
+    setConfig(prev => (prev ? { ...prev, configured: true } : prev));
+    setConfigSaving(false);
+  }, []);
+
   // ── Render ─────────────────────────────────────────────────────
 
   // Welcome screen when not configured
@@ -1346,6 +1370,9 @@ function App() {
           onFetchModels={handleFetchModels}
           models={models}
           modelsLoading={modelsLoading}
+          saving={configSaving}
+          saveError={error}
+          onCancel={config.wizardDismissable ? handleCancelWizard : undefined}
         />
       </div>
     );

@@ -38,6 +38,12 @@ interface Props {
   onFetchModels: (provider?: string, apiUrl?: string, apiKey?: string) => void;
   models: Array<{ id: string; vision?: boolean; tools?: boolean }>;
   modelsLoading: boolean;
+  /** Set when the host re-opened the wizard from the menu: closing it is allowed. */
+  onCancel?: () => void;
+  /** True between posting the save and the host's refreshed config. */
+  saving?: boolean;
+  /** Why the last save failed — the wizard has no other way to tell the user. */
+  saveError?: string | null;
 }
 
 /**
@@ -53,7 +59,7 @@ const DEFAULT_API_URL: Record<string, string> = {
 const defaultApiUrl = (provider?: string): string =>
   DEFAULT_API_URL[provider || 'openai'] || DEFAULT_API_URL.openai;
 
-export function WelcomeScreen({ config, onSave, onValidateAdo, adoValidating, adoValidation, onFetchModels, models, modelsLoading }: Props) {
+export function WelcomeScreen({ config, onSave, onValidateAdo, adoValidating, adoValidation, onFetchModels, models, modelsLoading, saving, saveError, onCancel }: Props) {
   const [form, setForm] = useState({
     adoOrganization: config.adoOrganization || '',
     adoPat: '',
@@ -203,6 +209,21 @@ export function WelcomeScreen({ config, onSave, onValidateAdo, adoValidating, ad
 
   return (
     <div className="welcome">
+      {/* Only offered for a re-run. Without it the welcome screen is a one-way
+          door: it is rendered whenever the host publishes `configured: false`,
+          so a user who opened the wizard just to LOOK at the settings could not
+          get back to the chat without saving first. */}
+      {onCancel && (
+        <button
+          className="welcome-close"
+          type="button"
+          onClick={onCancel}
+          title="Close the setup wizard without saving"
+          aria-label="Close the setup wizard without saving"
+        >
+          &#10005;
+        </button>
+      )}
       <div className="welcome-header">
         <h1>ADO Code</h1>
         <p>AI coding assistant with Azure DevOps integration</p>
@@ -417,13 +438,28 @@ export function WelcomeScreen({ config, onSave, onValidateAdo, adoValidating, ad
         </div>
       )}
 
+      {!hasApiKey && (
+        <div className="welcome-save-hint welcome-save-blocked">
+          Enter the LLM API key above to enable Save &amp; Continue. A key saved by an
+          earlier install — or on another machine — is not restored automatically.
+        </div>
+      )}
+
+      {saveError && <div className="welcome-save-error">{saveError}</div>}
+
       <button
         className="btn btn-primary btn-block"
-        onClick={() => onSave(buildPayload())}
+        type="button"
+        onClick={() => { if (saving) return; onSave(buildPayload()); }}
         disabled={!hasApiKey}
       >
-        Save &amp; Continue
+        {saving ? 'Saving…' : 'Save & Continue'}
       </button>
+      {onCancel && (
+        <button className="welcome-skip welcome-cancel" type="button" onClick={onCancel}>
+          Cancel without saving
+        </button>
+      )}
     </div>
   );
 }

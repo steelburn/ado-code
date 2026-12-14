@@ -46,6 +46,47 @@ code {
   height: 100vh;
 }
 
+/* Flex children shrink by default. On a short viewport (a laptop screen, a
+   docked panel) that squeezed the cards instead of scrolling, which pushed the
+   "Save & Continue" button below the visible area with no scrollbar to reach
+   it. Pin every block to its natural height so `overflow-y` really scrolls. */
+.welcome > * {
+  flex: 0 0 auto;
+}
+
+.welcome-close {
+  align-self: flex-end;
+  margin-bottom: -16px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-icon-foreground, var(--vscode-foreground));
+  cursor: pointer;
+  font-size: 1em;
+  line-height: 1;
+}
+
+.welcome-close:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.welcome-save-error {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--vscode-inputValidation-errorBorder, transparent);
+  border-radius: 4px;
+  background: var(--vscode-inputValidation-errorBackground, transparent);
+  color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground));
+  font-size: 0.9em;
+}
+
+.welcome-cancel {
+  margin-top: 8px;
+  align-self: center;
+}
+
 .welcome-header {
   text-align: center;
   margin-bottom: 24px;
@@ -174,6 +215,13 @@ code {
   line-height: 1.4;
   text-align: center;
   color: var(--vscode-inputValidation-warningForeground, #cca700);
+}
+
+/* A disabled Save button has to say why it is disabled: without an API key
+   the write cannot succeed, and a key from an earlier install (or another
+   machine) is never restored, which reads as "the button does nothing". */
+.welcome-save-blocked {
+  color: var(--vscode-editorWarning-foreground, #cca700);
 }
 
 .form-group {

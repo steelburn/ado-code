@@ -2588,10 +2588,18 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           case 'pickMode':
             await this.pickMode();
             break;
-          case 'rerunWizard':
-            // Reset config so the welcome screen re-appears
-            this.postMessage({ type: 'config', config: { ...this._sanitizedConfig(), configured: false } });
+          case 'rerunWizard': {
+            // Force the welcome screen back for a re-run, but remember whether
+            // the install was actually configured: whoever opened this from the
+            // menu must be able to close it again without saving. A first run
+            // has nothing to fall back to, so there the wizard stays modal.
+            const beforeRerun = this._sanitizedConfig();
+            this.postMessage({
+              type: 'config',
+              config: { ...beforeRerun, configured: false, wizardDismissable: Boolean(beforeRerun.configured) },
+            });
             break;
+          }
           // Startup recovery. The What's New panel and the output channel are
           // independent of services and of this webview, so they answer even when
           // the host is still starting, and the reload is the last resort.
@@ -4111,19 +4119,54 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     if (kept.length > 0) {
       console.log(`[ado-code] wizard config: keeping stored ${kept.join(', ')} (left blank)`);
     }
+    // Fail-soft, key by key. One rejected write must NOT abort the rest of the
+    // save: the wizard only closes once the host republishes a config, and that
+    // needs `llmApiKey` to land. A failing `adoPat` write (stale settings
+    // manifest, read-only workspace settings) used to throw straight out of this
+    // method BEFORE the key was written AND before the refreshed config went
+    // out, so "Save & Continue" looked completely dead — the only trace was an
+    // output-channel log the user never opens.
+    const failures: string[] = [];
+    let staleManifest = false;
     for (const [settingKey, value] of writable) {
-      await updateSettingRespectingScope(cfg, settingKey, value);
+      try {
+        await updateSettingRespectingScope(cfg, settingKey, value);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        failures.push('"' + settingKey + '": ' + reason);
+        // "…is not a registered configuration" is not a value problem: the
+        // running window predates this manifest, so retyping cannot help.
+        if (isUnregisteredSettingError(err)) staleManifest = true;
+        logger.error('config: could not save ' + settingKey, reason);
+      }
     }
-    if (payload.adoOrganization !== undefined) {
-      const org = payload.adoOrganization as string;
-      await this._context.workspaceState.update('adoCode.activeOrgName', org || undefined);
+    // The workspace-state bindings are bookkeeping: a failure there must not
+    // abort the save either — it would skip the config republish below and
+    // leave the wizard latched on "Saving…".
+    try {
+      if (payload.adoOrganization !== undefined) {
+        const org = payload.adoOrganization as string;
+        await this._context.workspaceState.update('adoCode.activeOrgName', org || undefined);
+      }
+      if (payload.adoProject !== undefined) {
+        const proj = payload.adoProject as string;
+        await this._context.workspaceState.update('adoCode.activeProject', proj || undefined);
+        // Re-check workspace binding after config save
+        const root = this.services.git.workspaceRoot;
+        if (root) this.checkProjectBinding(root);
+      }
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      failures.push('"activeOrgName/activeProject": ' + reason);
+      logger.error('config: could not persist the active org/project binding', reason);
     }
-    if (payload.adoProject !== undefined) {
-      const proj = payload.adoProject as string;
-      await this._context.workspaceState.update('adoCode.activeProject', proj || undefined);
-      // Re-check workspace binding after config save
-      const root = this.services.git.workspaceRoot;
-      if (root) this.checkProjectBinding(root);
+    // The wizard is the one surface with no output channel of its own — say on
+    // screen which keys did not land instead of failing in silence.
+    if (failures.length > 0) {
+      const [first, ...rest] = failures;
+      const more = rest.length > 0 ? ' (+' + rest.length + ' more setting' + (rest.length === 1 ? '' : 's') + ')' : '';
+      this.postMessage({ type: 'error', message: 'Failed to save ' + first + more });
+      if (staleManifest) await this.offerReloadForStaleSettings();
     }
   }
 
@@ -6746,7 +6789,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   /** Rerun the setup wizard (welcome screen). */
   public rerunWizard(): void {
     this.focus();
-    this.postConfig({ configured: false });
+    // Closing this must not require a save: the install was configured
+    // before the re-run, so the payload below still carries those values.
+    this.postConfig({ configured: false, wizardDismissable: Boolean(this._sanitizedConfig().configured) });
   }
 
   /** Open the in-webview Configuration page. */

@@ -22,6 +22,29 @@ All notable changes to ADO Code will be documented in this file.
   The review also stops re-sending the conversation it is judging, so it costs
   fewer prompt tokens than before.
 
+### Fixed
+- **"Rerun Setup Wizard" is no longer a one-way door.** The wizard *replaces*
+  the chat surface, so on an install that was already configured a menu re-run
+  had no way back without saving something first. A re-run of a configured
+  install now carries `wizardDismissable` and the welcome screen shows *Cancel
+  without saving* — closing it returns to the chat on the values the host
+  already holds. A first run keeps the mandatory Save: there is no surface to
+  go back to.
+- **"Save & Continue" can no longer look dead.** The host wrote the wizard's
+  settings key by key and re-threw the first rejected write (a stale settings
+  manifest, a read-only or untrusted workspace), which skipped the config
+  republish and left the button latched on *Saving…* forever. The save is now
+  fail-soft, the error line names the keys that did not land, and the webview
+  releases its *Saving…* latch on every failure path.
+- **A disabled *Save & Continue* says why it is disabled** instead of
+  swallowing the click: without an LLM API key the write cannot succeed, and a
+  key saved by an earlier install — or on another machine — is never restored
+  automatically (the wizard used to show a dead button with no explanation).
+- **The wizard scrolls on a short viewport.** Its blocks kept shrinking on a
+  laptop screen or a docked panel, pushing *Save & Continue* below the visible
+  area with no scrollbar to reach it; they now keep their natural height and
+  the pane scrolls as a whole.
+
 ## [0.8.12] - 2026-12-07
 
 ### Added

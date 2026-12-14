@@ -101,7 +101,7 @@ suite('Setup Wizard paints on ONE surface only', () => {
       'focus() must reveal the editor panel and NOT also reveal the view container',
     );
     assert.ok(
-      /public rerunWizard\(\): void \{\s*this\.focus\(\);\s*this\.postConfig\(\{ configured: false \}\);/.test(
+      /public rerunWizard\(\): void \{\s*this\.focus\(\);[\s\S]*?this\.postConfig\(\{ configured: false, wizardDismissable:/.test(
         host,
       ),
       'rerunWizard() must focus the chat surface before broadcasting configured: false',
