@@ -2,7 +2,7 @@
 
 All notable changes to ADO Code will be documented in this file.
 
-## [Unreleased]
+## [0.8.13] - 2026-12-14
 
 ### Added
 - **A turn can no longer spend unbounded money or time.** Two optional ceilings
