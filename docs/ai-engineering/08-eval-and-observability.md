@@ -1,6 +1,6 @@
 # 08 — Eval & Observability
 
-**Grade: C**
+**Grade: C+ ↑**
 
 The weakest discipline in the project, and the one that caps several others.
 There is excellent testing *of the code* and essentially no evaluation *of the
@@ -10,7 +10,7 @@ model behaviour* — and the model behaviour is what the product is.
 
 ### A real test suite
 
-- **141 test files / 2,483 `test()` calls** in `src/` at the time of writing.
+- **185 test files / 3,383 `test()` calls** in `src/` at the time of writing.
 - Four tiers: `npm test` (full), `npm run test:changed` (changed files only),
   `npm run test:host` (Electron host tests), `npm run test:unit` (mocha with
   `scripts/vscode-stub.js`, so unit tests run without VS Code).
@@ -59,12 +59,17 @@ the evaluation story lacks: a way to tell a passing grade from an unmeasured one
   Outcome Counters**. That answers "did the turn finish, and what had to be
   corrected along the way?" — a real feedback loop, added after this assessment
   was first written. It still says nothing about whether the work was *right*,
-  which is why the grade below does not move.
+  which is why the counters alone move this grade one notch and no further.
 - **No model-change regression check.** Swapping the model, or trimming the
   system prompt by 600 chars, has no observable quality consequence until users
   complain.
 - **No ablations.** Nothing answers "does the memory block earn its tokens?" or
   "does the to-do list improve outcomes?" with evidence.
+- **Spend is measured but not kept.** `src/llm/runBudget.ts` charges estimated
+  tokens and wall-clock on every round-trip, the reviewer's included — but
+  only to compare against a ceiling, and only when one is configured. There is
+  no spend field in `src/shared/turnSignals.ts`, so a turn's cost dies with
+  the turn: the report can say why a run stopped, never what it cost.
 
 ## Observability: good for humans, absent for metrics
 
@@ -76,15 +81,16 @@ check that produces a report when an agent's changes are merged.
 What did not exist was **machine-facing** observability. The first piece landed
 with the outcome counters: every finished turn folds `{outcome, mode, signals}`
 into `.ado-code/metrics/turn-outcomes.json`, reported as a completion rate, a
-per-100-turns signal rate and a last-50-turns window. Still missing: per-turn
-token accounting over time, a tool-failure histogram by tool, duration per phase,
-and a durable link from a counted turn back to the transcript that produced it.
+per-100-turns signal rate and a last-50-turns window. Still missing: *persisted*
+per-turn token accounting (`runBudget` measures it, nothing stores it), a
+tool-failure histogram by tool, duration per phase, and a durable link from a
+counted turn back to the transcript that produced it.
 
 The distinction matters because the difference between "we log it" and "we
 measure it" is one aggregation step, and that one step is what would make prompt
 changes falsifiable.
 
-## Why C and not lower
+## Why C+ and not lower
 
 Because the engineering culture clearly *values* verification — the prompt budget
 test, the self-testing gate, four test tiers, the stub tier, the explicit
@@ -93,7 +99,7 @@ project that would very likely build an eval harness well. It just has not, and
 the gap is structural rather than cultural: there is no feedback loop on model
 behaviour at all.
 
-## Why C and not higher
+## Why C+ and not higher
 
 Because the one thing that most needs measuring is not measured. Tests cover the
 harness around the model comprehensively; the model's actual behaviour — the
@@ -144,5 +150,9 @@ a proxy, not a golden set — a right review of a right change still reads zero 
 but it moves when the loop's judgement improves, which is the property this
 article says the repo lacks.
 
-None of this changes the grade: the counters judge COMPLETION, and a revision is
-still the reviewer's opinion rather than a fixture's assertion.
+This is what moves the grade to C+, and it is also the ceiling on it: the
+counters judge COMPLETION, while a revision is a second model's opinion rather
+than a fixture's assertion. A second opinion is worth having — the fresh-context
+reviewer is the only quality signal in the system that is not the author
+grading its own work — but it is an opinion, elicited at runtime, and it cannot
+be replayed as a regression test.

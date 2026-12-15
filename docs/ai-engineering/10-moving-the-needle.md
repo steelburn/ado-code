@@ -7,6 +7,25 @@ work that adds capability**, because a project with no measurement cannot tell
 whether any capability work helped. That is why eval sits first despite being the
 least exciting item on the list.
 
+## Status at 0.8.13
+
+| # | Item | State |
+| --- | --- | --- |
+| 1 | Outcome counters, then a golden set | counters **shipped** (0.8.5); the golden set is still open — and now the cheapest open item on the list |
+| 2 | Review before finishing | **shipped**, both halves (0.8.5 gate, 0.8.13 independence) |
+| 3 | Per-run cost and time ceiling | **shipped** (0.8.13, `src/llm/runBudget.ts`) |
+| 4 | Cheap-model offloading for compaction | **partly** — the reviewer role can be offloaded (`adoCode.act.reviewModel`); condensation and the understanding digest cannot |
+| 5 | Spec enforcement for the unguarded invariants | **shipped** (0.8.5) |
+| 6 | Run state machine with resumable snapshots | open |
+| 7 | Prompt craft: exemplars and per-provider overlays | open |
+| 8 | In-process subagent for search-heavy subtasks | **shipped** (0.8.5, `explore_codebase`) |
+| 9 | Sandbox middle ground | open |
+
+The ranking below therefore stands in order, but three of its nine items are
+done and one is half done — which makes the golden set in item 1 the cheapest
+open item on the list, and the one that unblocks items 4 and 7 from being
+guesswork.
+
 ## Ranked
 
 ### 1. Outcome counters, then a golden set — eval harness
@@ -109,6 +128,12 @@ isolated call sites.
 Summarisation does not need a flagship model. Routing `condense` and
 `understanding` to a small model is the clearest case of "routing" the project
 currently lacks entirely.
+
+**Partly claimed, 0.8.13.** The review round-trip is now a self-contained call
+with its own model setting (`adoCode.act.reviewModel`), which is exactly the
+offload this item describes — for one role. `condense` and `understanding` are
+still on the main model and remain the large win: they fire on every long run,
+where the reviewer fires at most once per turn.
 
 ### 5. Spec enforcement for the unguarded invariants — shipped
 

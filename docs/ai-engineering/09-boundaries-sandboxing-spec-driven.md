@@ -1,6 +1,6 @@
 # 09 — Boundaries: Sandboxing & Spec-Driven Development
 
-**Grades: sandboxing B / spec-driven B**
+**Grades: sandboxing B / spec-driven B+ ↑**
 
 Two disciplines that decide whether an agent's competence is *safe* and
 *reproducible*. Both are taken seriously here; neither is complete, and in both
@@ -54,7 +54,7 @@ confirmation for destructive verbs, a path denylist on reads. Given that consent
 and worktree isolation are already in place, B is a fair reflection of a boundary
 that was drawn deliberately and documented honestly, rather than an oversight.
 
-## Spec-driven development — B
+## Spec-driven development — B+
 
 ### What exists
 
@@ -76,6 +76,37 @@ that was drawn deliberately and documented honestly, rather than an oversight.
 - **Release discipline.** The version number lives in two places and drifted
   once, so it is now guarded by a self-testing CI check
   ([08](08-eval-and-observability.md)) — a spec violation converted into a gate.
+
+### Traceability that is mechanical, for the projects it generates
+
+The 0.8.8 scaffolding work moved the strongest part of this discipline
+from prose to a checked contract — for the repositories the wizard emits:
+
+- **A clause catalogue, not a style guide.** `src/shared/standardsArtifacts.ts`
+  holds the ZEN clauses by id (`ZEN-STD-REPO-01`, `ZEN-STD-CON-01…06`,
+  `ZEN-STD-CI-01`) beside the artifact that satisfies each one, and the
+  generated repo's `AGENTS.md` states the clauses with that artifact next to
+  them — because, as the module's own header puts it, a rule with no artifact
+  is folklore.
+- **The matrix is derived, not written.**
+  `src/shared/documentation/zenTraceability.ts` computes `citableClauseIds()`,
+  `clauseStatus()`, `complianceDeviations()`, `missingEvidenceIds()`,
+  `ciComplianceRows()` and `runtimeComplianceRows()`, so the compliance matrix
+  and the delivery gates are projections of the catalogue and cannot drift
+  from it.
+- **Decisions get ids.** `ADR_DIR`, `ADR_ID_PREFIX`, `adrId()` and `adrPath()`
+  give every architecture decision an `ADR-###` record with a template and a
+  log, so "why is it like this" has a file rather than a chat transcript.
+- **And the whole thing is tested.**
+  `src/test/suite/shared/zenTraceability.test.ts` asserts that clause ids are
+  unique and citable, that matrix rows match the citable set, that missing
+  evidence is *named* rather than quietly omitted, and that status is "honest
+  per stack" — a node stack does not claim a clause only a .NET stack
+  satisfies.
+
+That is spec-driven development in the sense the discipline means: the spec is
+machine-readable, the artifacts trace to it, and a gap surfaces as a failing
+test rather than as a review comment.
 
 ### Where it is social rather than mechanical
 
@@ -107,7 +138,7 @@ one drift.** The two easiest wins are a dependency-count assertion and a test
 that `generateSystemPrompt` has exactly one caller — both are a few lines and
 both currently rely on good intentions.
 
-### Why B
+### Why B+
 
 Because writing `AGENTS.md` at all — and making it specific enough to be
 falsifiable — is ahead of most projects, and enforceability has improved exactly
@@ -120,3 +151,8 @@ assertion a test can make, and it is the rule most likely to be violated under
 pressure — by an agent that still has moves left. That is the honest boundary of
 mechanical enforcement here: you can pin a count, a call site and a version
 string, but not whether a new file was the right answer.
+
+The B+ is about which side of that line the 0.8.8 work landed on. The
+catalogue binds every *generated* repository mechanically; *this* repository
+still enforces three of its own invariants by test and the rest by judgement.
+The docs budget in particular remains a rule you have to want to keep.

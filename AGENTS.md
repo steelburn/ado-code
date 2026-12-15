@@ -13,16 +13,15 @@ AI coding assistant with Azure DevOps integration
 - Testing is billed to the user in tokens: quote only the failing test and the head of its error, prefer one file or a `--grep <name>` filter over the whole suite, and never paste a full test log.
 - A red run already names the failing tests: read that block instead of re-running the suite to see the failure.
 - `npm run build:all` — Full build
-- `npm run package:vsix` — Builds and packages the `.vsix` (stages the shipped file set, `webview-ui-dist/` included, then asserts both bundles are inside it)
 - `npm run lint` — Linting
 
 ## Project Structure
 - `dist/` — project directory
-- `docs/` — project directory
+- `docs/` — supporting docs; known example: docs/enter-portal.md
 - `out/` — project directory
 - `resources/` — project directory
-- `scripts/` — compile/bundle/test/version/publish automation
-- `src/` — extension logic (LLM, prompts, ADO client, tools, commands)
+- `scripts/` — build, version, test, packaging, and publishing scripts
+- `src/` — extension source; includes src/llm/prompts/system.ts and a separate src/webview-ui/ referenced by build scripts
 - `webview-ui-dist/` — project directory
 
 ## Documentation Conventions
@@ -38,26 +37,17 @@ AI coding assistant with Azure DevOps integration
 > The managed sections above and this digest are rewritten when ADO Code syncs
 > AGENTS.md — everything outside the managed block is preserved.
 
-# ADO Code — Repository Guide
+# Repository Understanding: `ado-code`
 
-VS Code extension: AI coding assistant with Azure DevOps work-item integration.
+### 1. Layout and documentation
 
-### Layout
+Top level shown:
 
-```
-.github/        GitHub metadata
-docs/           Documentation
-resources/      Extension assets
-scripts/        Build/test/version/publish tooling
-src/            Extension source
-src/webview-ui/ Separate webview UI (own npm build)
-AGENTS.md       Agent/contributor conventions (authoritative)
-README.md       Features and usage
-CHANGELOG.md
-package.json    Manifest, scripts, devDependencies
-tsconfig.json   TypeScript config
-.eslintrc.json  Lint config
-```
+- `src/` — extension source; includes `src/llm/prompts/system.ts` and a separate `src/webview-ui/` referenced by build scripts.
+- `docs/` — supporting docs; known example: `docs/enter-portal.md`.
+- `scripts/` — build, version, test, packaging, and publishing scripts.
+- `resources/`, `.github/` — resources and repository automation.
+- Root: `README.md`, `AGENTS.md`, `CHANGELOG.md`, `package.json`, `tsconfig.json`, `eslint.config.mjs`, `.env`, `.vscodeignore`, `.gitignore`, and packaged `.vsix` files.
 
 _…digest cut at 600 characters._
 > Full map: `.ado-code/understanding/repo.md` — read the line ranges you need instead of copying it here.

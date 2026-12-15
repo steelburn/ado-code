@@ -92,6 +92,18 @@ loop now spends one round-trip finding out, in `src/llm/reflection.ts`:
   with the same strategy and re-trip the same heuristic, so it is treated as a
   wrap-up.
 
+An honoured `continue` grants **four** extra iterations —
+`REFLECTION_BONUS_ITERATIONS`, added to the loop condition rather than mutating
+`maxIterations`, so the user's number stays intact. Crucially the bonus exists
+**only** on the heuristic path: when the iteration budget itself is exhausted,
+no reflection runs at all. The heuristic halt is a guess that may be wrong; the
+budget is a decision the user made.
+
+The cost is one round-trip, at most once per turn, on turns that were about to
+die anyway — and it is counted, as `reflectionTurns`, in the outcome counters
+from [08](08-eval-and-observability.md), so whether reflection recovers more
+turns than it costs is a question the report can answer.
+
 ## Review gate before a clean finish (roadmap #3)
 
 Roadmap #2 handles a turn the loop gives up on. Roadmap #3 handles a turn the
@@ -123,12 +135,6 @@ behind, a caller that was never updated, a claim the diff does not contain.
   budgets, so each gate can extend a turn by its own bounded amount and neither
   can push a turn past a limit the user set — both only fire on a turn that has
   NOT exhausted it.
-- **The limitation worth stating.** By default the reviewer is the author's own
-  model, so it catches a change that is incomplete more reliably than a design
-  that is wrong and plausible. Independence (a fresh context plus an optional
-  different reviewer model, below) narrows that gap without closing it — the
-  reviewer still only sees the diff, never the reasoning that produced it.
-
 - **Who reviews it.** Not the turn that wrote it. By default the review runs in
   a FRESH context: `buildReviewMessages` sends a single self-contained user turn
   holding the task (the first `user` message of the turn, cut at 2,000 chars) and
@@ -141,17 +147,11 @@ behind, a caller that was never updated, a claim the diff does not contain.
   the replay for anyone who wants the reviewer to see the reasoning. Fresh is also
   cheaper: the round-trip no longer carries the conversation it is judging.
 
-An honoured `continue` grants **four** extra iterations —
-`REFLECTION_BONUS_ITERATIONS`, added to the loop condition rather than mutating
-`maxIterations`, so the user's number stays intact. Crucially the bonus exists
-**only** on the heuristic path: when the iteration budget itself is exhausted,
-no reflection runs at all. The heuristic halt is a guess that may be wrong; the
-budget is a decision the user made.
-
-The cost is one round-trip, at most once per turn, on turns that were about to
-die anyway — and it is counted, as `reflectionTurns`, in the outcome counters
-from [08](08-eval-and-observability.md), so whether reflection recovers more
-turns than it costs is a question the report can answer.
+- **The limitation worth stating.** By default the reviewer is the author's own
+  model, so it catches a change that is incomplete more reliably than a design
+  that is wrong and plausible. Independence (a fresh context plus an optional
+  different reviewer model, above) narrows that gap without closing it — the
+  reviewer still only sees the diff, never the reasoning that produced it.
 
 ## Steering and interruption
 
@@ -197,9 +197,6 @@ often conflated; the distinction is the main gap in this article.
 
 ## Other gaps
 
-- **No per-run cost or wall-clock ceiling.** Iterations are counted; tokens and
-  money are not. A 100-iteration turn on an expensive model can spend far more
-  than the user expects, with no brake between "fine" and "done".
 - **No adaptive budget.** A one-line fix and a repo-wide refactor get the same
   100 iterations. The reflection bonus is the only place a run can argue for
   more steps, and it fires on a halt rather than at the start — so the budget is
@@ -212,5 +209,8 @@ often conflated; the distinction is the main gap in this article.
 Because every mechanism that exists is correct, documented where it lives, and
 derived from a single source of truth — and because graceful exhaustion plus
 distinct loop heuristics are things most production agents still lack. It stops
-short of an A on the missing resume, cost ceiling and adaptive budget: the loop
-is well-controlled but not yet *governed* in the economic sense.
+short of an A on the two gaps above: the run cannot resume, and it cannot size
+its own budget. The cost ceiling it also needed shipped in 0.8.13
+(`src/llm/runBudget.ts`), so a turn can no longer overspend tokens or
+wall-clock without being stopped and told why — which is why the loop is now
+governed in the economic sense and still short of an A in the operational one.

@@ -1,6 +1,6 @@
 # 03 — Harness Engineering
 
-**Grade: A−** — the strongest layer in the project
+**Grade: A** — the strongest layer in the project
 
 The harness is everything that surrounds the model: what it may do, how much it
 may bring back, where its side effects land, how its work is verified and how a
@@ -76,6 +76,26 @@ never force-pushes and never pushes `main`/`master`; `create_pull_request`
 refuses protected branches. Those are hard refusals at the tool boundary, which
 is where they belong.
 
+## Review after the fact, per file
+
+Worktree isolation keeps a run off the main checkout; the 0.8.6 review pass
+decides what is allowed back *in*, and it does so per file rather than as one
+accept/reject of a whole run:
+
+- `acceptWorktreeChanges` / `rejectWorktreeChanges` (`src/extension.ts:2201`,
+  `src/webview/worktreePicker.ts:15`) take an explicit path list, so one file
+  can be kept while its neighbour is discarded.
+- Before anything is written, the pending changes are compared against what is
+  already on disk (`detectWorkspaceOverwrites`). A path the user has edited
+  locally is named in a modal confirmation instead of being silently
+  overwritten — the failure mode that makes "auto-accept the agent's diff"
+  dangerous.
+- A rejected path is committed away *inside the worktree*
+  (`src/git/GitService.ts:858`, `reject: <path>`), so what the PR carries is
+  exactly what was accepted, not what the agent happened to write.
+- Files already byte-identical to the workspace are marked `· ✓ applied` in
+  the tree, so re-running a review is not a guessing game about prior state.
+
 ## Housekeeping
 
 - **Artifact retention.** `.ado-code/` accumulates sessions, checkpoints and
@@ -84,15 +104,23 @@ is where they belong.
   **context cost** of what the agent has generated (`CHANGELOG.md:680-685`).
   Telling the user what their artifacts are *costing* is an idea most tools skip
   entirely.
-- **MCP bridging.** `src/services/mcp/McpClient.ts` performs the real
-  `initialize` → `tools/list` handshake, so external MCP servers join the tool
-  surface; there is a mock server for tests and a playbook
+- **MCP bridging — now a hardened client, not a stdio shim.**
+  `src/services/mcp/McpClient.ts` performs the real `initialize` →
+  `tools/list` handshake over stdio, SSE and Streamable HTTP
+  (`src/services/mcp/types.ts:11`); it signs in to an OAuth 2.1 protected
+  endpoint on demand when a 401 carries a `WWW-Authenticate` challenge, folds
+  an extra `caFile` into the trust roots for both the endpoint and its
+  provider, and answers **server-initiated** requests in the other direction
+  (sampling, elicitation, `roots/list`). Sampling is gated by
+  `samplingEnabled()`, so a foreign server cannot spend your model budget
+  unless you said it could — a consent boundary running the way MCP usually
+  leaves open. There is a mock server for tests and a playbook
   (`docs/playbooks/add-mcp-server.md`).
 - **Observability.** A status panel, transient status rows, run cards in chat,
   and the remote console. A run is inspectable while it is happening, not only
   in the transcript afterwards.
 
-## What keeps it off an A
+## The boundaries that remain
 
 - **No OS-level sandbox.** No container, no syscall filtering, no resource caps
   (CPU, memory, disk, wall-clock per tool). A runaway `npm install` or a
@@ -100,20 +128,31 @@ is where they belong.
   operating system.
 - **No network policy.** Terminal commands and MCP servers can reach anything
   the host can.
-- **No per-run cost ceiling.** Token spend is budgeted per tool *result*, not
-  per *run*; a long run can be expensive without ever tripping a limit.
 - **The consent model is coarse.** Approve-once-per-tool is the granularity;
   there is no per-argument inspection (e.g. "this `rm` targets a path outside
   `src/`").
+
+The per-run ceiling this section used to call missing shipped in 0.8.13:
+`adoCode.act.maxRunTokens` and `adoCode.act.maxRunSeconds`, charged on every
+round-trip including the reviewer's by `src/llm/runBudget.ts`, stop the run
+with a counted reason instead of a silent overspend. What remains above is
+OS-level and network-level, and a client-side extension cannot honestly claim
+either — so they are recorded as boundaries rather than as gaps against the
+grade.
 
 For a client-side VS Code extension, most of these are reasonable boundaries —
 you cannot meaningfully sandbox a process that must run the user's own build. The
 grade reflects that judgement, and the missing items are stated so the boundary
 is a decision rather than an oversight.
 
-## Why A−
+## Why A
 
 Because the parts that *can* be built in-process are built well and built
 together: budgeted results, isolated worktrees, a verification gate that fails
 closed, a PR-shaped exit, and a human gate that works from a phone. Each of these
 is independently easy to skip, and most agents skip all five.
+
+Two of the gaps the first pass named have since closed: the per-run cost and
+time ceiling, and the review pass that was whole-run-or-nothing, which is now
+a per-file decision with an overwrite check. That is the difference between
+this article's A− and its A.
