@@ -1844,7 +1844,7 @@
     "bundle": "node scripts/build.js",
     "watch:bundle": "node scripts/build.js --watch",
     "watch": "tsc -watch -p ./",
-    "lint": "eslint src --ext ts",
+    "lint": "eslint \"src/**/*.ts\"",
     "check:version": "node scripts/check-version.js",
     "build:webview": "cd src/webview-ui && npm install && npm run build",
     "build:all": "npm run compile && npm run bundle && npm run build:webview",
@@ -1864,25 +1864,28 @@
     ]
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/mocha": "^10.0.10",
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
-    "@typescript-eslint/eslint-plugin": "^7.0.0",
-    "@typescript-eslint/parser": "^7.0.0",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
     "@vscode/test-electron": "^3.1.0",
     "esbuild": "^0.28.1",
-    "eslint": "^8.56.0",
+    "eslint": "^10.17.0",
     "glob": "^15.0.3",
     "husky": "^9.1.7",
     "lint-staged": "^17.3.0",
     "mocha": "^11.7.6",
     "typescript": "^5.3.3",
-    "zod": "^3.23.0"
+    "zod": "^4.6.7"
   },
   "overrides": {
     "cross-spawn": "^7.1.2",
     "mocha": {
       "diff": "^9.0.0",
+      "glob": "$glob",
+      "minimatch": "^11.0.13",
       "serialize-javascript": "^7.0.7"
     }
   }

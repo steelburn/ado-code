@@ -54,7 +54,7 @@ const GLOBAL_PREFIXES = [
   'package.json',
   'package-lock.json',
   'tsconfig.json',
-  '.eslintrc.json',
+  'eslint.config.mjs',
   'scripts/',
   'src/webview-ui/',
   'src/shared/',
