@@ -312,6 +312,7 @@ The extension infers the active model's capabilities from its id:
 | --- | --- |
 | [docs/remote.md](docs/remote.md) | Remote console: setup, QR and token, answering approvals, sessions, tunnels, troubleshooting |
 | [docs/documentation-projects.md](docs/documentation-projects.md) | Role-based documentation projects (doc-ba, doc-writer, doc-tester) and the export flow |
+| [docs/codemode-review.md](docs/codemode-review.md) | Code-mode review: measured tool-schema budget, lazy schema loading (`adoCode.tools.lazySchemas`) and the read-only `query_workspace` script tool |
 | [docs/playbooks/](docs/playbooks) | Task recipes: add a tool, a message type, an MCP server or an agent adapter; release bump; user and workspace memory |
 | [docs/ai-engineering/](docs/ai-engineering) | AI-engineering maturity assessment: prompt, agentic, harness, loop, graph, context, memory, tool-use, routing and eval — graded, with file evidence and a ranked roadmap |
 | [AGENTS.md](AGENTS.md) | Repository conventions, build commands and constraints for contributors |

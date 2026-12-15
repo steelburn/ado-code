@@ -17,7 +17,7 @@ loop can batch independent calls in parallel (see "Execution model" below).
 
 ## Steps
 
-### 1. Add the tool to `allTools` in `src/llm/tools.ts`
+### 1. Add the tool to `createToolSchemas()` in `src/llm/tools.ts`
 
 Add an `LlmTool` entry describing the tool, what it does, and every parameter:
 
@@ -36,7 +36,16 @@ Add an `LlmTool` entry describing the tool, what it does, and every parameter:
 },
 ```
 
-### 2. Classify it (mode gating)
+### 2. Give it a schema domain (lazy schema loading)
+
+Add the tool name to a domain in `DOMAIN_TOOLS` (`src/llm/tools/schemaGate.ts`).
+Domains in `CORE_DOMAINS` (`files`, `todo`) are sent in full on every request;
+every other domain is advertised **by name only** until the model calls
+`load_tool_schemas`. A tool missing from the table is advertised by default, so
+forgetting this never hides the tool — it only costs its schema tokens on every
+round-trip. See [docs/codemode-review.md](../codemode-review.md).
+
+### 3. Classify it (mode gating)
 
 In `src/llm/tools.ts` add the tool name to exactly one set:
 

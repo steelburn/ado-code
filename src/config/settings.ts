@@ -44,6 +44,8 @@ export interface AdoCodeSettings {
   adoClarificationState: string;
   adoWarnOnSparseTask: boolean;
   ignoreDotAdoCode: boolean;
+  /** Advertise only the core tool schemas per request; load_tool_schemas promotes the rest. */
+  lazyToolSchemas: boolean;
   agentsAutoReview: boolean;
   /** Auto-approve harmless (read-only) terminal commands — immediately, with NO consent card or countdown timer. */
   consentHarmlessAutoApprove: boolean;
@@ -119,6 +121,7 @@ export function getSettings(): AdoCodeSettings {
     adoClarificationState: config.get<string>('ado.clarificationState', 'Blocked'),
     adoWarnOnSparseTask: config.get<boolean>('ado.warnOnSparseTask', true),
     ignoreDotAdoCode: config.get<boolean>('ignore.dotAdoCode', true),
+    lazyToolSchemas: config.get<boolean>('tools.lazySchemas', true),
     agentsAutoReview: config.get<boolean>('agents.autoReview', true),
     consentHarmlessAutoApprove: config.get<boolean>('consent.harmlessAutoApprove', false),
     consentAutoApproveTools: config.get<string[]>('consent.autoApproveTools', []),

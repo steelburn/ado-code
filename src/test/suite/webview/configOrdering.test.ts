@@ -43,6 +43,7 @@ function settingsWith(partial: Partial<AdoCodeSettings>): AdoCodeSettings {
     adoClarificationState: 'Blocked',
     adoWarnOnSparseTask: true,
     ignoreDotAdoCode: true,
+    lazyToolSchemas: true,
     agentsAutoReview: true,
     consentHarmlessAutoApprove: false,
     consentAutoApproveTools: [],

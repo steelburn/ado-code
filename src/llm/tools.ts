@@ -2,6 +2,8 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import { LlmTool } from './types';
+import { SchemaGate, LOAD_TOOL_SCHEMAS, LOAD_TOOL_SCHEMAS_TOOL, CORE_DOMAINS } from './tools/schemaGate';
+import { runWorkspaceQuery, QUERY_WORKSPACE_DEFAULT_TIMEOUT_MS } from './queryWorkspace';
 import { interruptedToolResult, shouldInterruptTool } from '../shared/toolInterrupt';
 import { isWorkItemEchoComment, splitAcceptanceCriteria } from '../shared/workItemContent';
 import { Services } from '../services';
@@ -220,7 +222,7 @@ export interface ToolExecutor {
 // Q8: read-only tools are always allowed (inline/plan/act).
 // search_files = pure grep (no mutation); execute_skill loads skill
 // instructions for the model to follow (no side effects of its own).
-const READ_ONLY_TOOLS = new Set(['get_work_items', 'get_work_item', 'read_file', 'search_files', 'get_selection', 'list_workspace', 'read_workspace_memory', 'list_workspace_memory', 'execute_skill', 'resolve_pr_conflicts', 'list_doc_templates', 'explore_codebase']);
+const READ_ONLY_TOOLS = new Set(['get_work_items', 'get_work_item', 'read_file', 'search_files', 'get_selection', 'list_workspace', 'read_workspace_memory', 'list_workspace_memory', 'execute_skill', 'resolve_pr_conflicts', 'list_doc_templates', 'explore_codebase', 'query_workspace', 'load_tool_schemas']);
 // Q8: mutating tools need approval in inline mode; auto-approved in act mode;
 // BLOCKED in plan mode (plan must never change state).
 const MUTATING_TOOLS = new Set(['update_work_item_state', 'add_comment', 'create_work_item', 'delegate_to_agent', 'apply_diff', 'edit_file', 'delete_file', 'run_terminal_command', 'write_to_file', 'write_workspace_memory', 'set_memory', 'delete_memory', 'commit_worktree', 'push_worktree', 'create_pull_request', 'build_documentation', 'add_service']);
@@ -437,57 +439,16 @@ export function applyOrderedEdits(text: string, edits: Array<{ oldText?: string;
   }
   return updated;
 }
-
-export function createToolExecutor(
-  services: Services,
-  context: vscode.ExtensionContext, // M4: for getActiveOrg (workspaceState)
-  hooks?: {
-    onDelegate?: (prompt: string, agent?: string) => Promise<string>;
-    /** Nested read-only search subagent (roadmap #8). Wired by the host. */
-    onSubagent?: (task: string, signal?: AbortSignal) => Promise<string>;
-    /** Restrict this executor to a named tool subset — advertised AND enforced. */
-    allowedTools?: readonly string[];
-    onUpdateState?: (id: number, state: string) => Promise<void>;
-    onApprove?: (name: string, args: Record<string, any>) => Promise<boolean>;
-    // Merge flow for finished agent runs (wired by ChatViewProvider).
-    onCommitWorktree?: (runId: string, message: string, allowFailed?: boolean) => Promise<{ committed: boolean; reason?: string; hash?: string }>;
-    onPushWorktree?: (runId: string) => Promise<{ pushed: boolean; branch?: string; reason?: string }>;
-    onCreatePullRequest?: (runId: string, title?: string, description?: string) => Promise<{ pullRequestId: number; url: string; mergeStatus?: string }>;
-    /** Conflict surfacing: fetch conflicted files (base/our/their) for a run's PR. */
-    onResolvePrConflicts?: (runId: string) => Promise<Array<{ path: string; worktreePath: string; base?: string; ours?: string; theirs?: string; truncated?: boolean }>>;
-    /**
-     * Draft a work item. Three outcomes: created inline, QUEUED for the user's
-     * review (draft queue panel), or cancelled by the user (null).
-     */
-    onCreateWorkItem?: (args: { workItemType: string; title: string; description?: string; acceptanceCriteria?: string; assignedTo?: string; tags?: string; parentWorkItemId?: number }) => Promise<
-      | { id: number; url: string; warning?: string; tagsApplied?: string; droppedTags?: string[] }
-      | { queued: true; draftId: string }
-      | null
-    >;
-    /**
-     * Chat session that owns the to-do list. Read lazily per call so the tool
-     * always writes the CURRENT session's list, even after the user switches.
-     */
-    getSessionId?: () => string | null;
-    /** Display name of the current chat session (shown in the To-do view). */
-    getSessionName?: () => string | undefined;
-  }
-): ToolExecutor {
-  // M-6 fix: mode lives on `state` (mutated by setMode) — no closure var.
-  // `deniedKeys` = per-turn set of consent denials, keyed so a NEW command or
-  // tool still prompts: terminal commands by exact command string, other
-  // mutating tools by tool name.
-  const state = {
-    mode: 'inline' as 'inline' | 'plan' | 'act' | 'yolo',
-    deniedKeys: new Set<string>(),
-    // Set only for narrowed executors (the search subagent's). Enforced in
-    // gateTool, so it binds execute() and the auto-run decision alike.
-    allowedTools: hooks?.allowedTools,
-  };
-  // In-turn file read cache: repeated reads of the same file within a single turn
-  // are served from memory to eliminate redundant disk I/O and re-reads.
-  const turnFileCache = new Map<string, string>();
-  const allTools: LlmTool[] = [
+/**
+ * The complete, mode-independent tool schema catalogue.
+ *
+ * Split out of createToolExecutor() so the schemas can be inspected without
+ * building an executor — the token-budget measurement script and the lazy
+ * schema gate both need the full list. createToolExecutor() narrows this list
+ * per mode (and, with lazy schemas on, per session activation).
+ */
+export function createToolSchemas(): LlmTool[] {
+  return [
     {
       name: 'get_work_items',
       description: 'List open work items assigned to the current user in Azure DevOps',
@@ -914,9 +875,96 @@ export function createToolExecutor(
         required: ['name'],
       },
     },
+    {
+      name: 'query_workspace',
+      description:
+        'Run ONE short read-only JavaScript program over the workspace and get back only the value it returns — use it instead of many '
+        + 'search_files/read_file round-trips when you need a fan-out (count callers grouped by file, list every TODO in a folder, find the '
+        + 'files that mention X and print the matching lines). The program body may use top-level await and must return a JSON value. '
+        + 'Read-only API: await grep({ regex, flags?, path?, file_pattern?, limit? }) -> { hits: [{ path, line, text }], count, capped }; '
+        + 'await readFile({ path, startLine?, endLine? }) -> { path, text, truncated }; '
+        + 'await listFiles({ path?, pattern?, limit? }) -> { files, count, limited }; plus log(...) for a few lines of output. '
+        + 'No filesystem, no modules, no network; paths are confined to the workspace; the program is killed after the timeout. '
+        + 'Example: const { hits } = await grep({ regex: "TODO", file_pattern: "src/**/*.ts" }); '
+        + 'return hits.reduce((m, h) => ({ ...m, [h.path]: (m[h.path] || 0) + 1 }), {});',
+      parameters: {
+        type: 'object',
+        properties: {
+          script: {
+            type: 'string',
+            description: 'JavaScript program body. Top-level await is allowed; end with `return <value>` — only that value comes back.',
+          },
+          timeout_ms: {
+            type: 'number',
+            description: 'Optional timeout in milliseconds (default ' + QUERY_WORKSPACE_DEFAULT_TIMEOUT_MS + ')',
+          },
+        },
+        required: ['script'],
+      },
+    },
   ];
+}
+
+
+export function createToolExecutor(
+  services: Services,
+  context: vscode.ExtensionContext, // M4: for getActiveOrg (workspaceState)
+  hooks?: {
+    onDelegate?: (prompt: string, agent?: string) => Promise<string>;
+    /** Nested read-only search subagent (roadmap #8). Wired by the host. */
+    onSubagent?: (task: string, signal?: AbortSignal) => Promise<string>;
+    /** Restrict this executor to a named tool subset — advertised AND enforced. */
+    allowedTools?: readonly string[];
+    onUpdateState?: (id: number, state: string) => Promise<void>;
+    onApprove?: (name: string, args: Record<string, any>) => Promise<boolean>;
+    // Merge flow for finished agent runs (wired by ChatViewProvider).
+    onCommitWorktree?: (runId: string, message: string, allowFailed?: boolean) => Promise<{ committed: boolean; reason?: string; hash?: string }>;
+    onPushWorktree?: (runId: string) => Promise<{ pushed: boolean; branch?: string; reason?: string }>;
+    onCreatePullRequest?: (runId: string, title?: string, description?: string) => Promise<{ pullRequestId: number; url: string; mergeStatus?: string }>;
+    /** Conflict surfacing: fetch conflicted files (base/our/their) for a run's PR. */
+    onResolvePrConflicts?: (runId: string) => Promise<Array<{ path: string; worktreePath: string; base?: string; ours?: string; theirs?: string; truncated?: boolean }>>;
+    /**
+     * Draft a work item. Three outcomes: created inline, QUEUED for the user's
+     * review (draft queue panel), or cancelled by the user (null).
+     */
+    onCreateWorkItem?: (args: { workItemType: string; title: string; description?: string; acceptanceCriteria?: string; assignedTo?: string; tags?: string; parentWorkItemId?: number }) => Promise<
+      | { id: number; url: string; warning?: string; tagsApplied?: string; droppedTags?: string[] }
+      | { queued: true; draftId: string }
+      | null
+    >;
+    /**
+     * Chat session that owns the to-do list. Read lazily per call so the tool
+     * always writes the CURRENT session's list, even after the user switches.
+     */
+    getSessionId?: () => string | null;
+    /** Display name of the current chat session (shown in the To-do view). */
+    getSessionName?: () => string | undefined;
+  }
+): ToolExecutor {
+  // M-6 fix: mode lives on `state` (mutated by setMode) — no closure var.
+  // `deniedKeys` = per-turn set of consent denials, keyed so a NEW command or
+  // tool still prompts: terminal commands by exact command string, other
+  // mutating tools by tool name.
+  const state = {
+    mode: 'inline' as 'inline' | 'plan' | 'act' | 'yolo',
+    deniedKeys: new Set<string>(),
+    // Set only for narrowed executors (the search subagent's). Enforced in
+    // gateTool, so it binds execute() and the auto-run decision alike.
+    allowedTools: hooks?.allowedTools,
+  };
+  // In-turn file read cache: repeated reads of the same file within a single turn
+  // are served from memory to eliminate redundant disk I/O and re-reads.
+  const turnFileCache = new Map<string, string>();
+  const allTools: LlmTool[] = createToolSchemas();
 
   const settings = getSettings();
+  // Lazy tool schemas (adoCode.tools.lazySchemas): advertise the core domains
+  // in full and everything else by NAME ONLY, then let `load_tool_schemas`
+  // promote what the turn actually needs. A narrowed executor starts with its
+  // own allowlist promoted, so restricting a subagent still works.
+  const schemaGate = settings.lazyToolSchemas
+    ? new SchemaGate(CORE_DOMAINS, hooks?.allowedTools ?? [])
+    : undefined;
   // M4 fix: don't capture `project` once — resolve the ACTIVE project per
   // execute() so an org switch (Q1) takes effect without recreating the executor.
   const activeProject = () => getActiveOrg(context, settings).project;
@@ -926,6 +974,10 @@ export function createToolExecutor(
    * read-only, so sending ONLY read-only tools saves per-request tokens and
    * reduces the chance of the model attempting a blocked tool. Other modes
    * send the full set.
+   *
+   * With lazy schemas on, the result is narrowed further to the core domains
+   * plus whatever the session has promoted — see tools/schemaGate.ts. The gate
+   * only changes what is ADVERTISED; gateTool() still decides what may run.
    */
   const filteredTools = (): LlmTool[] => {
     // A narrowed executor advertises only its own surface; the same list is
@@ -933,9 +985,15 @@ export function createToolExecutor(
     const scoped = state.allowedTools
       ? allTools.filter(t => state.allowedTools!.includes(t.name))
       : allTools;
-    return state.mode === 'plan'
+    const modeScoped = state.mode === 'plan'
       ? scoped.filter(t => READ_ONLY_TOOLS.has(t.name) || TODO_TOOLS.has(t.name))
       : scoped;
+    // A narrowed executor advertises exactly its own allowlist — there is
+    // nothing else it could load, so the meta-tool would be noise.
+    if (!schemaGate || state.allowedTools) {
+      return modeScoped;
+    }
+    return [...modeScoped.filter(t => schemaGate.isAdvertised(t.name)), LOAD_TOOL_SCHEMAS_TOOL];
   };
 
   const normalizePath = (p: string) => p.replace(/\\/g, '/').toLowerCase();
@@ -1008,6 +1066,50 @@ export function createToolExecutor(
       const project = activeProject();
       try {
         switch (name) {
+        case LOAD_TOOL_SCHEMAS: {
+          if (!schemaGate) {
+            return JSON.stringify({ error: 'lazy tool schemas are off (adoCode.tools.lazySchemas = false) — every tool is already advertised in full' });
+          }
+          const domains = Array.isArray(args.domains) ? args.domains.map(String) : [];
+          const tools = Array.isArray(args.tools) ? args.tools.map(String) : [];
+          const entries = [...domains, ...tools];
+          if (entries.length === 0) {
+            return capToolResult(JSON.stringify({
+              note: 'pass domains and/or tools to promote their parameter schemas',
+              deferred: schemaGate.deferredCatalogue(allTools),
+              promoted: schemaGate.loadedNames(),
+            }));
+          }
+          const outcome = schemaGate.load(entries);
+          return capToolResult(JSON.stringify({
+            loaded: outcome.loaded,
+            alreadyLoaded: outcome.alreadyLoaded,
+            unknown: outcome.unknown,
+            next: outcome.loaded.length > 0
+              ? 'these tools are advertised in full from the NEXT request on — call them then'
+              : 'nothing new to load',
+          }));
+        }
+        case 'query_workspace': {
+          // Read-only script over the workspace (see queryWorkspace.ts). Every
+          // file access happens HERE, confined to the workspace root and
+          // read-only; the sandbox can only ask.
+          const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+          if (!workspaceRoot) {
+            return JSON.stringify({ error: 'no workspace folder is open' });
+          }
+          const script = typeof args.script === 'string' ? args.script : '';
+          if (!script.trim()) {
+            return JSON.stringify({ error: 'script is required' });
+          }
+          const timeout = Number(args.timeout_ms);
+          const result = await runWorkspaceQuery({
+            workspaceRoot,
+            script,
+            timeoutMs: Number.isFinite(timeout) && timeout > 0 ? Math.min(timeout, 60_000) : QUERY_WORKSPACE_DEFAULT_TIMEOUT_MS,
+          });
+          return capToolResult(result.text);
+        }
         case 'get_work_items': {
           const items = await services.ado.getWorkItemsAssignedTo(project);
           return JSON.stringify(items.map(i => ({ id: i.id, title: i.fields['System.Title'], state: i.fields['System.State'], type: i.fields['System.WorkItemType'] })));

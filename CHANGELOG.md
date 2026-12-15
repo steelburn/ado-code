@@ -2,6 +2,30 @@
 
 All notable changes to ADO Code will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **The tool catalogue no longer costs ~5.4k tokens on every request.** Only the
+  core groups carry their full schema now; the other 11 groups are advertised by
+  name and promoted per session by the new `load_tool_schemas` meta-tool. Measured
+  on the real catalogue: 33 tools / 5,438 schema tokens per request -> 14 tools /
+  2,788 (-52.1%), about 120k schema tokens saved on a mean turn. Mode gating,
+  consent and the argument-inspecting `gateTool()` are unchanged — the gate
+  changes what is advertised, never what is allowed. Off switch:
+  `adoCode.tools.lazySchemas` (default on).
+- **`query_workspace` (prototype, read-only).** One small program per call —
+  `grep`, `readFile`, `listFiles`, `log` — runs in a child process and returns
+  only the value it produces, so a fan-out exploration costs one round trip and
+  one result instead of N. Filesystem access stays in the extension host behind
+  a confined read-only RPC with call/byte budgets, a wall clock and an output
+  cap; the script cannot mutate or reach the network, which is why it sits in
+  `READ_ONLY_TOOLS` and needs no consent prompt.
+
+### Documentation
+- `docs/codemode-review.md` — how Cloudflare's CodeMode works, the measured
+  token and round-trip numbers, and why ADO Code takes the deferred-schema half
+  instead of the sandbox.
+
 ## [0.8.13] - 2026-12-14
 
 ### Added

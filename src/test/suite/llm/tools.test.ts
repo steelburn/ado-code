@@ -26,6 +26,21 @@ function stubServices(): any {
   };
 }
 
+/**
+ * Run with lazy tool schemas OFF, i.e. the pre-gate contract where every tool
+ * the mode allows is advertised in full. These tests pin the MODE rule, not
+ * the advertisement rule, so they must not depend on the schema gate.
+ */
+async function withFullSchemas(body: () => void | Promise<void>): Promise<void> {
+  const config = vscode.workspace.getConfiguration('adoCode');
+  await config.update('tools.lazySchemas', false);
+  try {
+    await body();
+  } finally {
+    await config.update('tools.lazySchemas', undefined as unknown as boolean);
+  }
+}
+
 function makeExecutor(mode: 'inline' | 'plan' | 'act' | 'yolo' = 'inline', withApprove = true): ToolExecutor {
   const executor = createToolExecutor(
     stubServices(),
@@ -473,25 +488,29 @@ suite('ToolExecutor token optimization', () => {
     assert.ok(capped.endsWith('x'), 'tail preserved');
   });
 
-  test('plan mode exposes ONLY read-only tools to the model', () => {
-    const ex = makeExecutor('plan');
-    const names = ex.tools.map(t => t.name);
-    assert.ok(names.includes('read_file'));
-    assert.ok(names.includes('get_work_items'));
-    assert.ok(names.includes('get_selection'));
-    // Mutating / terminal tools must not be offered (or callable) in plan mode
-    assert.ok(!names.includes('edit_file'));
-    assert.ok(!names.includes('write_to_file'));
-    assert.ok(!names.includes('run_terminal_command'));
-    assert.ok(!names.includes('update_work_item_state'));
+  test('plan mode exposes ONLY read-only tools to the model', async () => {
+    await withFullSchemas(() => {
+      const ex = makeExecutor('plan');
+      const names = ex.tools.map(t => t.name);
+      assert.ok(names.includes('read_file'));
+      assert.ok(names.includes('get_work_items'));
+      assert.ok(names.includes('get_selection'));
+      // Mutating / terminal tools must not be offered (or callable) in plan mode
+      assert.ok(!names.includes('edit_file'));
+      assert.ok(!names.includes('write_to_file'));
+      assert.ok(!names.includes('run_terminal_command'));
+      assert.ok(!names.includes('update_work_item_state'));
+    });
   });
 
-  test('inline mode exposes the full tool set', () => {
-    const ex = makeExecutor('inline');
-    const names = ex.tools.map(t => t.name);
-    assert.ok(names.includes('edit_file'));
-    assert.ok(names.includes('run_terminal_command'));
-    assert.ok(names.includes('read_file'));
+  test('inline mode exposes the full tool set', async () => {
+    await withFullSchemas(() => {
+      const ex = makeExecutor('inline');
+      const names = ex.tools.map(t => t.name);
+      assert.ok(names.includes('edit_file'));
+      assert.ok(names.includes('run_terminal_command'));
+      assert.ok(names.includes('read_file'));
+    });
   });
 });
 
@@ -1258,17 +1277,19 @@ suite('ToolExecutor · documentation building', () => {
     fs.rmSync(workspaceRoot, { recursive: true, force: true });
   });
 
-  test('tools are advertised in the mode-specific tool list', () => {
-    const act = makeExecutor('act');
-    const names = act.tools.map(t => t.name);
-    assert.ok(names.includes('list_doc_templates'));
-    assert.ok(names.includes('build_documentation'));
+  test('tools are advertised in the mode-specific tool list', async () => {
+    await withFullSchemas(() => {
+      const act = makeExecutor('act');
+      const names = act.tools.map(t => t.name);
+      assert.ok(names.includes('list_doc_templates'));
+      assert.ok(names.includes('build_documentation'));
 
-    // list_doc_templates is read-only, so plan mode keeps it and drops the builder.
-    const plan = makeExecutor('plan');
-    const planNames = plan.tools.map(t => t.name);
-    assert.ok(planNames.includes('list_doc_templates'));
-    assert.ok(!planNames.includes('build_documentation'));
+      // list_doc_templates is read-only, so plan mode keeps it and drops the builder.
+      const plan = makeExecutor('plan');
+      const planNames = plan.tools.map(t => t.name);
+      assert.ok(planNames.includes('list_doc_templates'));
+      assert.ok(!planNames.includes('build_documentation'));
+    });
   });
 
   test('list_doc_templates returns the catalogue', async () => {

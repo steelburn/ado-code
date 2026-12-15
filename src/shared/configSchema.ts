@@ -49,6 +49,7 @@ export const CONFIG_SETTING_KEYS = [
   'act.maxRunTokens',
   'act.maxRunSeconds',
   'act.terminalAllowlist',
+  'tools.lazySchemas',
   'changelog.enabled',
   'changelog.autoCommit',
   'changelog.postToAdo',
