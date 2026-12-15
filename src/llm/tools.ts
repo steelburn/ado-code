@@ -3,7 +3,7 @@ import * as path from 'path';
 import { execFile } from 'child_process';
 import { LlmTool } from './types';
 import { SchemaGate, LOAD_TOOL_SCHEMAS, LOAD_TOOL_SCHEMAS_TOOL, CORE_DOMAINS } from './tools/schemaGate';
-import { runWorkspaceQuery, QUERY_WORKSPACE_DEFAULT_TIMEOUT_MS } from './queryWorkspace';
+import { runWorkspaceQuery, QUERY_WORKSPACE_DEFAULT_TIMEOUT_MS, QUERY_WORKSPACE_TOOL_NAME } from './queryWorkspace';
 import { interruptedToolResult, shouldInterruptTool } from '../shared/toolInterrupt';
 import { isWorkItemEchoComment, splitAcceptanceCriteria } from '../shared/workItemContent';
 import { Services } from '../services';
@@ -225,7 +225,7 @@ export interface ToolExecutor {
 const READ_ONLY_TOOLS = new Set(['get_work_items', 'get_work_item', 'read_file', 'search_files', 'get_selection', 'list_workspace', 'read_workspace_memory', 'list_workspace_memory', 'execute_skill', 'resolve_pr_conflicts', 'list_doc_templates', 'explore_codebase', 'query_workspace', 'load_tool_schemas']);
 // Q8: mutating tools need approval in inline mode; auto-approved in act mode;
 // BLOCKED in plan mode (plan must never change state).
-const MUTATING_TOOLS = new Set(['update_work_item_state', 'add_comment', 'create_work_item', 'delegate_to_agent', 'apply_diff', 'edit_file', 'delete_file', 'run_terminal_command', 'write_to_file', 'write_workspace_memory', 'set_memory', 'delete_memory', 'commit_worktree', 'push_worktree', 'create_pull_request', 'build_documentation', 'add_service']);
+const MUTATING_TOOLS = new Set(['update_work_item_state', 'add_comment', 'create_work_item', 'delegate_to_agent', 'apply_diff', 'edit_file', 'delete_file', 'run_terminal_command', 'write_to_file', 'restore_checkpoint', 'write_workspace_memory', 'set_memory', 'delete_memory', 'commit_worktree', 'push_worktree', 'create_pull_request', 'build_documentation', 'add_service']);
 // The session goal + to-do list are the MODEL'S OWN task ledger, persisted
 // under `.ado-code/todos/` — they never touch workspace source. They are
 // therefore allowed in EVERY mode (plan included: the goal and its plan are
@@ -233,6 +233,21 @@ const MUTATING_TOOLS = new Set(['update_work_item_state', 'add_comment', 'create
 // status tick would make the ledger useless. Not listed in MUTATING_TOOLS, so
 // gateTool() runs them untouched.
 const TODO_TOOLS = new Set(['set_goal', 'update_todo_list', 'read_todo_list']);
+
+// Consent classification as plain arrays. gateTool() falls through to
+// { action: 'run' } for any name outside MUTATING_TOOLS, so a mutating tool
+// classified NOWHERE executes with no approval prompt at all. The registry
+// guard (lazySchemas.test.ts → "every registered tool is classified exactly
+// once") pins that each tool lands in exactly one of these three sets.
+export const TOOL_CLASSIFICATION: {
+  readonly readOnly: readonly string[];
+  readonly mutating: readonly string[];
+  readonly todo: readonly string[];
+} = {
+  readOnly: [...READ_ONLY_TOOLS],
+  mutating: [...MUTATING_TOOLS],
+  todo: [...TODO_TOOLS],
+};
 
 /** Builtin commands in cmd.exe on Windows that have no standalone executable in PATH. */
 export const WIN_CMD_BUILTINS = new Set(['del', 'erase', 'dir', 'rmdir', 'rd', 'copy', 'move', 'type', 'cls']);
@@ -955,9 +970,12 @@ export function createToolExecutor(
   // In-turn file read cache: repeated reads of the same file within a single turn
   // are served from memory to eliminate redundant disk I/O and re-reads.
   const turnFileCache = new Map<string, string>();
-  const allTools: LlmTool[] = createToolSchemas();
-
   const settings = getSettings();
+  // query_workspace executes model-written code, so it is opt-out
+  // (adoCode.tools.queryWorkspace): dropping it from the catalogue removes the
+  // schema, any load_tool_schemas promotion and the executor branch at once.
+  const allTools: LlmTool[] = createToolSchemas()
+    .filter(t => settings.queryWorkspace || t.name !== QUERY_WORKSPACE_TOOL_NAME);
   // Lazy tool schemas (adoCode.tools.lazySchemas): advertise the core domains
   // in full and everything else by NAME ONLY, then let `load_tool_schemas`
   // promote what the turn actually needs. A narrowed executor starts with its
@@ -1091,6 +1109,9 @@ export function createToolExecutor(
           }));
         }
         case 'query_workspace': {
+          if (!settings.queryWorkspace) {
+            return JSON.stringify({ error: 'query_workspace is disabled (adoCode.tools.queryWorkspace = false)' });
+          }
           // Read-only script over the workspace (see queryWorkspace.ts). Every
           // file access happens HERE, confined to the workspace root and
           // read-only; the sandbox can only ask.
@@ -1107,6 +1128,7 @@ export function createToolExecutor(
             workspaceRoot,
             script,
             timeoutMs: Number.isFinite(timeout) && timeout > 0 ? Math.min(timeout, 60_000) : QUERY_WORKSPACE_DEFAULT_TIMEOUT_MS,
+            signal,
           });
           return capToolResult(result.text);
         }

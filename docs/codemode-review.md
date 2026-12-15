@@ -3,7 +3,8 @@
 > **Status: REVIEW COMPLETE — FULL CODE MODE REJECTED, TWO PARTS OF IT SHIPPED.**
 > Deferred (lazy) tool schema loading is live behind `adoCode.tools.lazySchemas` (default on):
 > **−3,034 tokens on every model round-trip (−52.1 %)**. `query_workspace` — a read-only
-> workspace query *script* tool — ships as a prototype. The sandboxed "everything is code"
+> workspace query *script* tool — ships as a regular tool, opt-out via
+> `adoCode.tools.queryWorkspace`. The sandboxed "everything is code"
 > architecture is **not** adopted; the triggers that would reopen that decision are in §7.
 > All numbers in §3 come from `node scripts/measure-tool-schemas.js`, which reads the real
 > schema catalogue and the loop's own turn-outcome counters — no estimates.
@@ -47,6 +48,7 @@ Code mode solves *API-surface scaling*: hundreds of endpoints that are unknown a
 | Safety is **per-call and argument-inspecting**: mode gating (`READ_ONLY_TOOLS` / `MUTATING_TOOLS` / `TODO_TOOLS`), consent prompts, terminal allowlist + argv tokenising, denied-key memory, `capToolResult`, run budget, `reflection.ts`, `reviewGate.ts` (git-diff based) | `src/llm/tools.ts`, `src/llm/agentic.ts` |
 | No sandbox primitive existed in the tree | zero `vm` / isolate / Worker usage before this change |
 | The static system prompt is capped at 7,200 chars and guarded by a test | `src/test/suite/llm/prompts.test.ts` ("System prompt size budget") |
+| The prompt's tool list was itself a cost: 1,216 chars for 30 tools, most labels restating the name (`read_file — Read file`); now 766 chars — `isRedundantLabel()` drops a label whose words are all in the name | `buildToolsSection()` in `src/llm/prompts/system.ts` |
 
 ADO Code has 34 tools across a handful of domains, known at author time. The problem code
 mode solves is not the problem ADO Code has — **except** for one of the four wins, which turns
@@ -184,7 +186,7 @@ one round-trip.
 
 ---
 
-## 6. Shipped: `query_workspace` (prototype, read-only)
+## 6. Shipped: `query_workspace` (read-only script tool)
 
 `src/llm/queryWorkspace.ts` + the `query_workspace` tool schema in `src/llm/tools.ts`.
 
@@ -219,7 +221,7 @@ The honest residual risk — a `node:vm` escape is trivially possible — is con
 the filesystem in the *parent*, behind an RPC that is read-only and confined, and by the
 permission model; `node:vm` is defence in depth here, not the boundary.
 
-**Prototype scope (deliberately small):** three read primitives, JSON-only return values, no
+**Scope (deliberately small):** three read primitives, JSON-only return values, no
 streaming, no async callbacks. Not advertised outside the core `files` domain; the schema
 description teaches the API inline instead of adding a prompt section.
 

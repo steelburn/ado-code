@@ -13,13 +13,45 @@ All notable changes to ADO Code will be documented in this file.
   consent and the argument-inspecting `gateTool()` are unchanged — the gate
   changes what is advertised, never what is allowed. Off switch:
   `adoCode.tools.lazySchemas` (default on).
-- **`query_workspace` (prototype, read-only).** One small program per call —
+- **`query_workspace` (read-only script tool).** One small program per call —
   `grep`, `readFile`, `listFiles`, `log` — runs in a child process and returns
   only the value it produces, so a fan-out exploration costs one round trip and
   one result instead of N. Filesystem access stays in the extension host behind
   a confined read-only RPC with call/byte budgets, a wall clock and an output
   cap; the script cannot mutate or reach the network, which is why it sits in
-  `READ_ONLY_TOOLS` and needs no consent prompt.
+  `READ_ONLY_TOOLS` and needs no consent prompt. Off switch:
+  `adoCode.tools.queryWorkspace` (default on), which removes the schema, the
+  promotion and the executor branch together.
+- `explore_codebase` and `load_tool_schemas` are now registered in the prompt's
+  type registries (name union, native args, group map, display names), so the
+  system prompt's tool list finally names them.
+- **Six tools are visible in the prompt again, and one phantom name is gone.**
+  `commit_worktree`, `push_worktree`, `create_pull_request`,
+  `resolve_pr_conflicts` and `restore_checkpoint` had no group, so they never
+  rendered in "Available Tools"; `execute_command` was grouped and named but is
+  not in the catalogue — the tool the loop really runs is `run_terminal_command`.
+  All six are registered now (the git/PR tools in `execute`,
+  `resolve_pr_conflicts` in `read`, `restore_checkpoint` in `write`), and a new
+  test fails on any catalogue ↔ group-map drift in either direction.
+
+### Changed
+- **The "Available Tools" list no longer repeats the tool name.** A display label
+  whose words are all already in the name (`read_file — Read file`) is dropped;
+  labels that add information (`set_memory — Set user memory`) stay. The list is
+  766 chars for 30 tools instead of 1,216 (-450), which is the headroom the
+  static 7,200-char budget needs for every tool added later — the budget
+  fixture lands at 7,161 after the six newly registered tools pushed it to 7,231.
+
+### Fixed
+- **`restore_checkpoint` ran with no approval prompt.** It was in none of the
+  consent sets, and `gateTool()` falls through to `{ action: 'run' }` for any
+  name outside `MUTATING_TOOLS` — so a tool that rewrites workspace files from
+  the checkpoint store executed silently in inline and act mode, and counted as
+  safely parallelisable. It is in `MUTATING_TOOLS` now: approval card in inline,
+  blocked in plan. `TOOL_CLASSIFICATION` exports the three sets as arrays and
+  the new "consent classification" tests assert every registered tool is
+  classified exactly once, that no class names a phantom, and that
+  `canAutoExecute` returns `false` for it in inline mode.
 
 ### Documentation
 - `docs/codemode-review.md` — how Cloudflare's CodeMode works, the measured

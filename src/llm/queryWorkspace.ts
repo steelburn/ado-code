@@ -1,5 +1,5 @@
 /**
- * query_workspace — a read-only workspace query SCRIPT tool (prototype).
+ * query_workspace — a read-only workspace query SCRIPT tool.
  *
  * The idea borrowed from "code mode": instead of asking the model for N
  * individual search/read calls (N round-trips, each re-sending every tool
@@ -23,8 +23,9 @@
  *    (--permission) where the runtime supports it;
  *  - the result is capped, so the tool can only make the context smaller.
  *
- * Prototype scope: three read primitives, JSON-serializable return values, and
- * a hard timeout. Nothing here mutates, spawns, or talks to the network.
+ * Scope: three read primitives, JSON-serializable return values, and a hard
+ * timeout. Nothing here mutates, spawns, or talks to the network. The tool is
+ * opt-out through `adoCode.tools.queryWorkspace`.
  */
 
 import { spawn } from 'child_process';

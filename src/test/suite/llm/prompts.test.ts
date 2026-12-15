@@ -354,7 +354,7 @@ suite('System prompt size budget', () => {
         workspacePath: '/workspace',
         os: 'linux',
         // Worst case: the write-tool and worktree sections are both present.
-        availableTools: ['read_file', 'write_to_file', 'commit_worktree', 'execute_command', 'update_todo_list'] as any[],
+        availableTools: ['read_file', 'write_to_file', 'commit_worktree', 'run_terminal_command', 'update_todo_list'] as any[],
       });
       assert.ok(
         prompt.length < STATIC_BUDGET,
@@ -406,9 +406,39 @@ suite('Memory tool wiring', () => {
   });
 
   test('the prompt explains when to write and when to delete a memory', () => {
-    const prompt = generateSystemPrompt({ mode: getDefaultMode(), workspacePath: '/tmp/ws', os: 'linux' } as any);
+    const prompt = generateSystemPrompt({ mode: getDefaultMode(), workspacePath: '/tmp/ws', os: 'linux' });
     assert.ok(prompt.includes('delete_memory'), 'no guidance on retiring a memory');
     assert.ok(prompt.includes('write_workspace_memory'), 'no user-vs-workspace scope guidance');
     assert.ok(prompt.includes('Memory is for what outlives this task'), 'no memory guidance block');
+  });
+});
+
+suite('Available Tools list', () => {
+  const prompt = generateSystemPrompt({ mode: getDefaultMode(), workspacePath: '/tmp/ws', os: 'linux' } as any);
+  const list = prompt.slice(prompt.indexOf('## Available Tools'), prompt.indexOf('## Tool Use Guidelines'));
+  const tools = getToolsForMode(getDefaultMode());
+
+  test('lists every tool the mode allows, exactly once each', () => {
+    for (const tool of tools) {
+      assert.strictEqual(
+        list.split(`- **${tool}**`).length - 1,
+        1,
+        `${tool} must appear exactly once in the list`,
+      );
+    }
+  });
+
+  test('drops a label that only restates the tool name', () => {
+    // "read_file — Read file" says the same thing twice; the schema sent in the
+    // same request carries the real description, so the label is dead weight.
+    assert.ok(list.includes('- **read_file**'), 'read_file is not listed');
+    assert.ok(!list.includes('**read_file** —'), 'a restating label must be dropped');
+  });
+
+  test('keeps a label that adds a word the name does not have', () => {
+    assert.ok(
+      list.includes('- **set_memory** — Set user memory'),
+      'the user-scope hint must survive the redundancy rule',
+    );
   });
 });

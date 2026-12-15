@@ -78,9 +78,24 @@ function buildToolsSection(
   const lines = ['## Available Tools', ''];
   for (const tool of tools) {
     const display = TOOL_DISPLAY_NAMES[tool as ToolName] ?? tool;
-    lines.push(`- **${tool}** — ${display}`);
+    // A label that only restates the tool name ("read_file — Read file") is pure
+    // noise: the schema sent alongside carries the real description. Keep the
+    // label only where it adds a word the name does not have — worth ~380 chars
+    // on a full-catalogue prompt, which is budget the 7,200-char cap needs.
+    lines.push(isRedundantLabel(tool, display) ? `- **${tool}**` : `- **${tool}** — ${display}`);
   }
   return lines.join('\n');
+}
+
+/**
+ * True when every word of the display label already appears in the tool name
+ * ("write_to_file" → "Write file", "resolve_pr_conflicts" → "PR conflicts").
+ */
+function isRedundantLabel(tool: string, display: string): boolean {
+  const words = (v: string): string[] => v.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const nameWords = new Set(words(tool));
+  const labelWords = words(display);
+  return labelWords.length > 0 && labelWords.every((w) => nameWords.has(w));
 }
 
 /** Per-group usage guidelines. */

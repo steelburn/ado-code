@@ -1486,6 +1486,11 @@
           "default": true,
           "markdownDescription": "Send only the core tool schemas (file + to-do tools) on each request and advertise the rest **by name only**; the `load_tool_schemas` tool promotes a tool or tool group for the rest of the session. Cuts roughly 3,000 tokens from **every** model round-trip at the cost of one extra request the first time a deferred tool is used. Turn off to advertise all tool schemas in full, exactly as before."
         },
+        "adoCode.tools.queryWorkspace": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Expose the read-only `query_workspace` script tool: the model writes one small JavaScript program (`grep`, `readFile`, `listFiles`, `log`) and gets back only the value it computes, collapsing a fan-out exploration into one round trip. The program runs in a child process with no filesystem, module or network access; every path is confined to the workspace root and resolved read-only in the extension host, and the run is killed on timeout. Turn off to remove the tool (schema, promotion and executor branch) entirely."
+        },
         "adoCode.artifacts.enabled": {
           "type": "boolean",
           "default": true,

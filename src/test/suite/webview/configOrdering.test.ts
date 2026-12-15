@@ -44,6 +44,7 @@ function settingsWith(partial: Partial<AdoCodeSettings>): AdoCodeSettings {
     adoWarnOnSparseTask: true,
     ignoreDotAdoCode: true,
     lazyToolSchemas: true,
+    queryWorkspace: true,
     agentsAutoReview: true,
     consentHarmlessAutoApprove: false,
     consentAutoApproveTools: [],

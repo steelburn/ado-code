@@ -46,6 +46,8 @@ export interface AdoCodeSettings {
   ignoreDotAdoCode: boolean;
   /** Advertise only the core tool schemas per request; load_tool_schemas promotes the rest. */
   lazyToolSchemas: boolean;
+  /** Expose the read-only query_workspace script tool (model-written JS over the workspace). */
+  queryWorkspace: boolean;
   agentsAutoReview: boolean;
   /** Auto-approve harmless (read-only) terminal commands — immediately, with NO consent card or countdown timer. */
   consentHarmlessAutoApprove: boolean;
@@ -122,6 +124,7 @@ export function getSettings(): AdoCodeSettings {
     adoWarnOnSparseTask: config.get<boolean>('ado.warnOnSparseTask', true),
     ignoreDotAdoCode: config.get<boolean>('ignore.dotAdoCode', true),
     lazyToolSchemas: config.get<boolean>('tools.lazySchemas', true),
+    queryWorkspace: config.get<boolean>('tools.queryWorkspace', true),
     agentsAutoReview: config.get<boolean>('agents.autoReview', true),
     consentHarmlessAutoApprove: config.get<boolean>('consent.harmlessAutoApprove', false),
     consentAutoApproveTools: config.get<string[]>('consent.autoApproveTools', []),

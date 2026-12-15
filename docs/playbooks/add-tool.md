@@ -53,6 +53,17 @@ In `src/llm/tools.ts` add the tool name to exactly one set:
   Allowed in every mode including plan.
 - **`MUTATING_TOOLS`** — tools that change state. Auto-approved in act/yolo,
   consents in inline, BLOCKED in plan.
+- **`TODO_TOOLS`** — session to-do bookkeeping (`set_goal`, `update_todo_list`,
+  `read_todo_list`): allowed in plan mode, never consent-gated.
+
+Skipping this is not a soft failure. `gateTool()` falls through to
+`{ action: 'run' }` for any name outside `MUTATING_TOOLS`, so an unclassified
+mutating tool executes with **no approval card at all** — `restore_checkpoint`
+rewrote workspace files that way until it was classified. `TOOL_CLASSIFICATION`
+re-exports the three sets as arrays, and the "consent classification" tests in
+`src/test/suite/llm/lazySchemas.test.ts` assert that every registered tool is
+classified exactly once, that no class names a phantom, and that
+`canAutoExecute()` is `false` for a mutating tool in inline mode.
 
 If it's a file-mutating tool (`edit_file`/`write_to_file`/`apply_diff` pattern),
 wrap the write inside `withFileMutationQueue(uri.fsPath, fn)` (defined in
@@ -95,6 +106,24 @@ Notes:
   `ado`, `memory`). This drives the system-prompt tool listing (via
   `modes.ts`/`getToolsForMode`) and the consent category. Keep it in sync with
   the `READ_ONLY_TOOLS`/`MUTATING_TOOLS` classification.
+- Skipping any of the four is not a soft failure. An ungrouped tool never
+  renders in the prompt's "Available Tools" list, and a grouped name the
+  catalogue does not declare is a phantom that can never be called. Both
+  directions are enforced by the "Tool registry — catalogue ↔ grouping
+  agreement" suite in `src/test/suite/llm/lazySchemas.test.ts` — six tools were
+  silently unlisted and `execute_command` outlived its rename before that guard
+  existed.
+- A display label whose words are all already in the tool name is dropped from
+  the prompt list (see `isRedundantLabel()` in `src/llm/prompts/system.ts`), so
+  write a label that actually adds information — `set_memory: 'Set user
+  memory'`, not `read_file: 'Read file'`.
+- **Opt-out setting** — only for a tool that widens the trust surface (as
+  `query_workspace` does by running model-written code). Add a boolean to
+  `AdoCodeSettings`/`getSettings()` in `src/config/settings.ts`, a row to
+  `src/config/catalog.ts`, the key to `CONFIG_SETTING_KEYS`
+  (`src/shared/configSchema.ts`) and the contribution to `package.json`, then
+  filter the tool out of `allTools` in `createToolExecutor()` — one filter
+  removes the schema, any `load_tool_schemas` promotion and the executor branch.
 
 ### 5. Write tests
 

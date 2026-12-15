@@ -9,7 +9,7 @@
 
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import { createToolExecutor } from '../../../llm/tools';
+import { createToolExecutor, createToolSchemas, TOOL_CLASSIFICATION } from '../../../llm/tools';
 import {
   SchemaGate,
   CORE_DOMAINS,
@@ -21,6 +21,8 @@ import {
   knownToolNames,
 } from '../../../llm/tools/schemaGate';
 import { LlmTool } from '../../../llm/types';
+import { TOOL_DISPLAY_NAMES, TOOL_GROUP_MAP } from '../../../llm/tools/types';
+import { DEFAULT_MODES, getToolsForMode } from '../../../llm/modes';
 
 function stubSchemas(): LlmTool[] {
   return knownToolNames().map(name => ({
@@ -126,6 +128,31 @@ suite('SchemaGate — pure', () => {
     assert.ok(/domains/.test(LOAD_TOOL_SCHEMAS_TOOL.description));
     const params = LOAD_TOOL_SCHEMAS_TOOL.parameters as { required?: string[] };
     assert.strictEqual(params.required, undefined, 'both parameters are optional');
+  });
+
+  test('the meta-tool is never deferred and is registered for prompt display', () => {
+    // Absent from DOMAIN_TOOLS on purpose: a deferred meta-tool could not promote
+    // anything, so it must always carry its schema.
+    assert.strictEqual(domainOf(LOAD_TOOL_SCHEMAS), undefined,
+      'load_tool_schemas must never be deferred');
+    assert.ok(TOOL_GROUP_MAP.read.includes(LOAD_TOOL_SCHEMAS), 'belongs to the read group');
+    assert.ok(TOOL_DISPLAY_NAMES[LOAD_TOOL_SCHEMAS], 'the prompt needs a display label');
+    for (const mode of DEFAULT_MODES) {
+      if (!mode.toolGroups.includes('read')) { continue; }
+      assert.ok(getToolsForMode(mode).includes(LOAD_TOOL_SCHEMAS),
+        `${mode.slug} must list load_tool_schemas in its Available Tools`);
+    }
+  });
+
+  test('explore_codebase is registered for prompt display as well', () => {
+    assert.ok(TOOL_GROUP_MAP.read.includes('explore_codebase'), 'belongs to the read group');
+    assert.ok(TOOL_DISPLAY_NAMES.explore_codebase, 'the prompt needs a display label');
+    const modes = DEFAULT_MODES.filter((m) => m.toolGroups.includes('read'));
+    assert.ok(modes.length > 0, 'at least one mode exposes the read group');
+    for (const mode of modes) {
+      assert.ok(getToolsForMode(mode).includes('explore_codebase'),
+        `${mode.slug} must list explore_codebase in its Available Tools`);
+    }
   });
 
   test('domain names and tool names never collide', () => {
@@ -273,5 +300,137 @@ suite('Lazy tool schemas — executor', () => {
       assert.ok(advertised.includes('read_file'));
       assert.ok(advertised.includes('list_workspace_memory'), 'the allowlist is advertised even though memory is deferred');
     });
+  });
+});
+
+/**
+ * Registry drift guard.
+ *
+ * The catalogue is what the model is SENT; the group map is what the system
+ * prompt's "Available Tools" list is RENDERED from. A tool present in only one
+ * of them is silently invisible — which is how six git/terminal/checkpoint
+ * tools went unlisted and how the phantom `execute_command` outlived the
+ * rename of the tool the loop actually executes.
+ */
+suite('Tool registry — catalogue ↔ grouping agreement', () => {
+  const catalogue = createToolSchemas().map((t) => t.name);
+  // The gate INJECTS the meta-tool, so it is grouped without being in the catalogue.
+  const effective = [...catalogue, LOAD_TOOL_SCHEMAS];
+  const grouped: string[] = Object.values(TOOL_GROUP_MAP).reduce<string[]>(
+    (acc, group) => acc.concat(group as string[]),
+    [],
+  );
+
+  test('the catalogue is non-empty and unique', () => {
+    assert.ok(catalogue.length > 20, 'the catalogue should hold the whole tool set');
+    assert.deepStrictEqual(
+      catalogue.filter((n, i) => catalogue.indexOf(n) !== i),
+      [],
+      'duplicate catalogue entries',
+    );
+  });
+
+  test('every catalogue tool belongs to exactly one group', () => {
+    assert.deepStrictEqual(
+      catalogue.filter((n) => !grouped.includes(n)),
+      [],
+      'an ungrouped tool never renders in "Available Tools"',
+    );
+    assert.deepStrictEqual(
+      grouped.filter((n, i) => grouped.indexOf(n) !== i),
+      [],
+      'a tool in two groups is rendered twice',
+    );
+  });
+
+  test('the group map carries no phantom entries', () => {
+    assert.deepStrictEqual(
+      grouped.filter((n) => !effective.includes(n)),
+      [],
+      'a grouped name the catalogue does not declare can never be called',
+    );
+  });
+
+  test('every catalogue tool has a display name', () => {
+    const names = TOOL_DISPLAY_NAMES as Record<string, string>;
+    assert.deepStrictEqual(
+      catalogue.filter((n) => !names[n]),
+      [],
+      'buildToolsSection needs a label per tool',
+    );
+  });
+
+  test('the terminal tool is registered under the name the catalogue uses', () => {
+    assert.ok(catalogue.includes('run_terminal_command'), 'the loop executes run_terminal_command');
+    assert.ok(!catalogue.includes('execute_command'), 'execute_command is a phantom name');
+    assert.ok(TOOL_GROUP_MAP.execute.includes('run_terminal_command'), 'terminal lives in the execute group');
+    assert.ok(TOOL_GROUP_MAP.execute.includes('commit_worktree'));
+    assert.ok(TOOL_GROUP_MAP.execute.includes('push_worktree'));
+    assert.ok(TOOL_GROUP_MAP.execute.includes('create_pull_request'));
+  });
+
+  test('read-only tools are grouped read and file-mutating ones grouped write', () => {
+    assert.ok(TOOL_GROUP_MAP.read.includes('resolve_pr_conflicts'), 'it only lists conflicts');
+    assert.ok(TOOL_GROUP_MAP.write.includes('restore_checkpoint'), 'it rewrites workspace files');
+  });
+
+  // ── consent classification ─────────────────────────────────────────
+  // gateTool() falls through to { action: 'run' } for anything outside
+  // MUTATING_TOOLS, so a mutating tool classified NOWHERE executes with no
+  // approval prompt at all. That silent hole is what these tests close.
+  const classified = [
+    ...TOOL_CLASSIFICATION.readOnly,
+    ...TOOL_CLASSIFICATION.mutating,
+    ...TOOL_CLASSIFICATION.todo,
+  ];
+
+  test('every registered tool is classified exactly once', () => {
+    assert.deepStrictEqual(
+      effective.filter((n) => !classified.includes(n)),
+      [],
+      'an unclassified tool bypasses the consent gate in inline and act mode',
+    );
+    assert.deepStrictEqual(
+      classified.filter((n, i) => classified.indexOf(n) !== i),
+      [],
+      'a tool in two classes makes the gate decision depend on declaration order',
+    );
+  });
+
+  test('no class names a tool the registry does not declare', () => {
+    assert.deepStrictEqual(
+      classified.filter((n) => !effective.includes(n)),
+      [],
+      'a stale classification outlives a renamed tool',
+    );
+  });
+
+  test('restore_checkpoint is mutating, not read-only', () => {
+    assert.ok(
+      TOOL_CLASSIFICATION.mutating.includes('restore_checkpoint'),
+      'it rewrites workspace files from the checkpoint store',
+    );
+    assert.ok(
+      !TOOL_CLASSIFICATION.readOnly.includes('restore_checkpoint'),
+      'read-only would let plan mode restore over uncommitted work',
+    );
+  });
+
+  test('restore_checkpoint asks for consent in inline mode', () => {
+    const executor = makeExecutor('inline');
+    assert.strictEqual(
+      executor.canAutoExecute('restore_checkpoint', { checkpointId: 'cp1', taskId: 't1' }),
+      false,
+      'a workspace rewrite must surface an approval card and stay out of parallel batches',
+    );
+    assert.strictEqual(executor.canAutoExecute('read_file', { path: 'README.md' }), true,
+      'the classification change must not slow the read path');
+  });
+
+  test('restore_checkpoint is blocked in plan mode', async () => {
+    const result = JSON.parse(
+      await makeExecutor('plan').execute('restore_checkpoint', { checkpointId: 'cp1', taskId: 't1' }),
+    );
+    assert.ok(String(result.error).includes('not read-only'), `unexpected: ${result.error}`);
   });
 });

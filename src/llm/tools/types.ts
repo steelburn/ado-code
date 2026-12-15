@@ -28,7 +28,7 @@ export type ToolName =
   | 'read_file'
   | 'search_files'
   | 'edit_file'
-  | 'execute_command'
+  | 'run_terminal_command'
   | 'write_to_file'
   | 'get_work_items'
   | 'get_work_item'
@@ -52,6 +52,14 @@ export type ToolName =
   | 'update_todo_list'
   | 'read_todo_list'
   | 'set_goal'
+  | 'query_workspace'
+  | 'explore_codebase'
+  | 'load_tool_schemas'
+  | 'commit_worktree'
+  | 'push_worktree'
+  | 'create_pull_request'
+  | 'resolve_pr_conflicts'
+  | 'restore_checkpoint'
 
 /**
  * Type map defining the native (typed) argument structure for each tool.
@@ -61,7 +69,7 @@ export interface NativeToolArgs {
   read_file: { path?: string; paths?: string[]; startLine?: number; endLine?: number; offset?: number; limit?: number }
   search_files: { path?: string; regex: string; flags?: string; file_pattern?: string | null; limit?: number }
   edit_file: { path: string; oldText: string; newText: string }
-  execute_command: { command: string; cwd?: string; timeout?: number }
+  run_terminal_command: { command?: string; commands?: string[] }
   write_to_file: { path: string; content: string }
   delete_file: { path: string; recursive?: boolean }
   get_work_items: Record<string, never>
@@ -80,6 +88,14 @@ export interface NativeToolArgs {
   update_todo_list: { todos: Array<{ content: string; status?: string; activeForm?: string }> }
   read_todo_list: Record<string, never>
   set_goal: { goal: string }
+  query_workspace: { script: string; timeout_ms?: number }
+  explore_codebase: { task: string }
+  load_tool_schemas: { domains?: string[]; tools?: string[] }
+  commit_worktree: { runId: string; message?: string; allowFailed?: boolean }
+  push_worktree: { runId: string }
+  create_pull_request: { runId: string; title?: string; description?: string }
+  resolve_pr_conflicts: { runId: string }
+  restore_checkpoint: { checkpointId: string; taskId: string }
 }
 
 /**
@@ -106,9 +122,9 @@ export type ToolGroup = 'read' | 'write' | 'execute' | 'mcp' | 'ado' | 'memory' 
 
 /** Maps each ToolGroup to its member ToolNames. */
 export interface ToolGroupMap {
-  read: ('read_file' | 'search_files' | 'get_selection' | 'list_workspace' | 'execute_skill' | 'list_doc_templates')[]
-  write: ('edit_file' | 'write_to_file' | 'apply_diff' | 'delete_file' | 'build_documentation' | 'add_service')[]
-  execute: ('execute_command' | 'delegate_to_agent')[]
+  read: ('read_file' | 'search_files' | 'get_selection' | 'list_workspace' | 'execute_skill' | 'list_doc_templates' | 'query_workspace' | 'explore_codebase' | 'load_tool_schemas' | 'resolve_pr_conflicts')[]
+  write: ('edit_file' | 'write_to_file' | 'apply_diff' | 'delete_file' | 'build_documentation' | 'add_service' | 'restore_checkpoint')[]
+  execute: ('run_terminal_command' | 'delegate_to_agent' | 'commit_worktree' | 'push_worktree' | 'create_pull_request')[]
   mcp: never[]
   ado: ('get_work_items' | 'get_work_item' | 'update_work_item_state' | 'add_comment' | 'create_work_item')[]
   memory: ('read_workspace_memory' | 'write_workspace_memory' | 'list_workspace_memory' | 'set_memory' | 'delete_memory')[]
@@ -121,9 +137,12 @@ export interface ToolGroupMap {
 
 /** Default group-to-tools mapping. */
 export const TOOL_GROUP_MAP: ToolGroupMap = {
-  read: ['read_file', 'search_files', 'get_selection', 'list_workspace', 'execute_skill', 'list_doc_templates'],
-  write: ['edit_file', 'write_to_file', 'apply_diff', 'delete_file', 'build_documentation', 'add_service'],
-  execute: ['execute_command', 'delegate_to_agent'],
+  // explore_codebase and load_tool_schemas are members of `read` for prompt DISPLAY only:
+  // both are in READ_ONLY_TOOLS, and load_tool_schemas is absent from schemaGate's
+  // DOMAIN_TOOLS on purpose — the meta-tool must never be deferred itself.
+  read: ['read_file', 'search_files', 'get_selection', 'list_workspace', 'execute_skill', 'list_doc_templates', 'query_workspace', 'explore_codebase', 'load_tool_schemas', 'resolve_pr_conflicts'],
+  write: ['edit_file', 'write_to_file', 'apply_diff', 'delete_file', 'build_documentation', 'add_service', 'restore_checkpoint'],
+  execute: ['run_terminal_command', 'delegate_to_agent', 'commit_worktree', 'push_worktree', 'create_pull_request'],
   mcp: [],
   ado: ['get_work_items', 'get_work_item', 'update_work_item_state', 'add_comment', 'create_work_item'],
   memory: ['read_workspace_memory', 'write_workspace_memory', 'list_workspace_memory', 'set_memory', 'delete_memory'],
@@ -135,30 +154,38 @@ export const TOOL_DISPLAY_NAMES: Record<ToolName, string> = {
   read_file: 'Read file',
   search_files: 'Search files',
   edit_file: 'Edit file',
-  execute_command: 'Run command',
+  run_terminal_command: 'Run command',
   write_to_file: 'Write file',
   delete_file: 'Delete file',
   get_work_items: 'List work items',
   get_work_item: 'Get work item',
   get_selection: 'Get selection',
   list_workspace: 'List workspace',
+  query_workspace: 'Query workspace',
   apply_diff: 'Apply diff',
   update_work_item_state: 'Update state',
   add_comment: 'Add comment',
   create_work_item: 'Create work item',
   delegate_to_agent: 'Delegate to agent',
-  read_workspace_memory: 'Read workspace memory',
-  write_workspace_memory: 'Write workspace memory',
-  list_workspace_memory: 'List workspace memory',
+  read_workspace_memory: 'Read memory',
+  write_workspace_memory: 'Write memory',
+  list_workspace_memory: 'List memory',
   set_memory: 'Set user memory',
   delete_memory: 'Delete memory',
   execute_skill: 'Execute skill',
-  list_doc_templates: 'List documentation templates',
-  build_documentation: 'Build documentation',
+  list_doc_templates: 'Doc templates',
+  build_documentation: 'Build docs',
   add_service: 'Add service',
-  update_todo_list: 'Update to-do list',
-  read_todo_list: 'Read to-do list',
-  set_goal: 'Set session goal',
+  update_todo_list: 'Update to-dos',
+  read_todo_list: 'Read to-dos',
+  set_goal: 'Set goal',
+  explore_codebase: 'Explore repo',
+  load_tool_schemas: 'Load tool schemas',
+  commit_worktree: 'Commit worktree',
+  push_worktree: 'Push worktree',
+  create_pull_request: 'Create PR',
+  resolve_pr_conflicts: 'PR conflicts',
+  restore_checkpoint: 'Restore checkpoint',
 }
 
 // ---------------------------------------------------------------------------

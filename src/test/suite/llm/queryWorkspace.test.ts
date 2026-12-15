@@ -1,5 +1,5 @@
 /**
- * query_workspace — the read-only workspace query script (prototype).
+ * query_workspace — the read-only workspace query script tool.
  *
  * These tests exercise the real spawn path: the sandbox runs in a child
  * process and every filesystem access is an RPC the PARENT resolves inside the
@@ -12,11 +12,15 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import * as vscode from 'vscode';
 import {
   runWorkspaceQuery,
   confineToWorkspace,
   QUERY_WORKSPACE_MAX_RESULT_CHARS,
+  QUERY_WORKSPACE_TOOL_NAME,
 } from '../../../llm/queryWorkspace';
+import { createToolExecutor, createToolSchemas } from '../../../llm/tools';
+import { domainOf, CORE_DOMAINS } from '../../../llm/tools/schemaGate';
 
 function makeWorkspace(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ado-code-qw-'));
@@ -187,5 +191,163 @@ suite('query_workspace — the sandbox', () => {
     assert.ok(result.stats.rpcCalls >= 2);
     assert.ok(result.stats.bytesScanned > 0);
     assert.ok(result.stats.elapsedMs >= 0);
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// Tool contract — registration, advertisement, setting and executor wiring.
+// The suites above prove the sandbox boundary; these prove the tool around it.
+// ---------------------------------------------------------------------------
+
+function stubServices(): any {
+  return {
+    ado: {
+      getWorkItemsAssignedTo: async () => [],
+      getWorkItemWithDiscussion: async () => ({ detail: { id: 1, fields: {} }, comments: [] }),
+      getWorkItemsByIds: async () => [],
+      getComments: async () => [],
+      updateWorkItem: async () => ({}),
+      addComment: async () => ({ id: 1 }),
+    },
+    git: {},
+    changelog: {},
+    skills: { executeSkill: async () => ({ success: true, output: '' }) },
+  };
+}
+
+/** Point the (stubbed) workspace at `root` for the duration of `body`. */
+async function withWorkspaceRoot(root: string | undefined, body: () => Promise<void>): Promise<void> {
+  const workspace = vscode.workspace as unknown as { workspaceFolders?: unknown };
+  const previous = workspace.workspaceFolders;
+  workspace.workspaceFolders = root === undefined
+    ? undefined
+    : [{ uri: vscode.Uri.file(root), name: 'ws', index: 0 }];
+  try {
+    await body();
+  } finally {
+    workspace.workspaceFolders = previous;
+  }
+}
+
+/** Set `tools.<flag>` for the duration of `body`, then clear it again. */
+async function withToolSetting(flag: string, value: boolean, body: () => Promise<void>): Promise<void> {
+  const config = vscode.workspace.getConfiguration('adoCode');
+  await config.update(flag, value);
+  try {
+    await body();
+  } finally {
+    await config.update(flag, undefined as unknown as boolean);
+  }
+}
+
+function makeExecutor(
+  mode: 'inline' | 'plan' | 'act' = 'act',
+  hooks: { onApprove?: () => Promise<boolean> } = {},
+): ReturnType<typeof createToolExecutor> {
+  const executor = createToolExecutor(stubServices(), {} as any, {
+    onApprove: hooks.onApprove ?? (async () => true),
+    onUpdateState: async () => {},
+    onDelegate: async () => 'ok',
+  });
+  executor.setMode(mode);
+  return executor;
+}
+
+suite('query_workspace — tool contract', () => {
+  let root: string;
+  setup(() => { root = makeWorkspace(); });
+  teardown(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort */ } });
+
+  test('is registered in the catalogue and requires a script', () => {
+    const tool = createToolSchemas().find(t => t.name === QUERY_WORKSPACE_TOOL_NAME);
+    assert.ok(tool, 'query_workspace must be advertised in the tool catalogue');
+    const params = tool!.parameters as { required?: string[]; properties?: Record<string, unknown> };
+    assert.deepStrictEqual(params.required, ['script']);
+    assert.ok(params.properties && 'timeout_ms' in params.properties, 'timeout_ms is tunable');
+    assert.ok(/read-only/i.test(tool!.description), 'the description must state that it cannot mutate');
+    assert.ok(/confined to the workspace/i.test(tool!.description));
+  });
+
+  test('lives in the core files domain, so lazy schemas never defer it', () => {
+    assert.strictEqual(domainOf(QUERY_WORKSPACE_TOOL_NAME), 'files');
+    assert.ok(CORE_DOMAINS.includes('files' as never), 'files is a core domain');
+  });
+
+  test('the executor runs the program and returns { ok, value, logs }', async () => {
+    await withWorkspaceRoot(root, async () => {
+      const raw = await makeExecutor().execute(QUERY_WORKSPACE_TOOL_NAME, {
+        script: 'const { hits } = await grep({ regex: "TODO" }); return { files: hits.map(h => h.path).sort() };',
+      });
+      const parsed = JSON.parse(raw);
+      assert.strictEqual(parsed.ok, true);
+      assert.deepStrictEqual(parsed.value.files, ['notes.md', 'src/a.ts', 'src/deep/b.ts']);
+      assert.ok(Array.isArray(parsed.logs));
+    });
+  });
+
+  test('a missing or blank script is a JSON error, never a throw', async () => {
+    await withWorkspaceRoot(root, async () => {
+      const executor = makeExecutor();
+      for (const args of [{}, { script: '   ' }, { script: 42 }]) {
+        const parsed = JSON.parse(await executor.execute(QUERY_WORKSPACE_TOOL_NAME, args as any));
+        assert.strictEqual(parsed.error, 'script is required');
+      }
+    });
+  });
+
+  test('no workspace folder open is reported as an error', async () => {
+    await withWorkspaceRoot(undefined, async () => {
+      const parsed = JSON.parse(await makeExecutor().execute(QUERY_WORKSPACE_TOOL_NAME, { script: 'return 1;' }));
+      assert.strictEqual(parsed.error, 'no workspace folder is open');
+    });
+  });
+
+  test('a runaway program is killed and reported, not hung', async () => {
+    await withWorkspaceRoot(root, async () => {
+      const parsed = JSON.parse(await makeExecutor().execute(QUERY_WORKSPACE_TOOL_NAME, {
+        script: 'while (true) {}',
+        timeout_ms: 400,
+      }));
+      assert.strictEqual(parsed.ok, false);
+      assert.ok(/timed out/i.test(String(parsed.error)), `expected a timeout, got: ${parsed.error}`);
+    });
+  });
+
+  test('a huge return value is capped before it reaches the model', async () => {
+    await withWorkspaceRoot(root, async () => {
+      const raw = await makeExecutor().execute(QUERY_WORKSPACE_TOOL_NAME, {
+        script: `return "x".repeat(${QUERY_WORKSPACE_MAX_RESULT_CHARS * 3});`,
+      });
+      assert.ok(raw.length <= QUERY_WORKSPACE_MAX_RESULT_CHARS + 500,
+        `result was not capped: ${raw.length} chars`);
+    });
+  });
+
+  test('plan mode runs it without a consent prompt (it is read-only)', async () => {
+    await withWorkspaceRoot(root, async () => {
+      let asked = 0;
+      const executor = makeExecutor('plan', { onApprove: async () => { asked++; return true; } });
+      const parsed = JSON.parse(await executor.execute(QUERY_WORKSPACE_TOOL_NAME, { script: 'return 1;' }));
+      assert.strictEqual(parsed.ok, true);
+      assert.strictEqual(asked, 0, 'a read-only script must not raise a consent card');
+    });
+  });
+
+  test('adoCode.tools.queryWorkspace = false removes it everywhere', async () => {
+    await withWorkspaceRoot(root, async () => {
+      await withToolSetting('tools.queryWorkspace', false, async () => {
+        const executor = makeExecutor();
+        assert.ok(!executor.tools.map(t => t.name).includes(QUERY_WORKSPACE_TOOL_NAME),
+          'a disabled tool must not be advertised');
+        const parsed = JSON.parse(await executor.execute(QUERY_WORKSPACE_TOOL_NAME, { script: 'return 1;' }));
+        assert.ok(/disabled/i.test(String(parsed.error)), `expected a disabled error, got: ${parsed.error}`);
+      });
+    });
+  });
+
+  test('with the setting on (the default) the tool is advertised', () => {
+    const executor = makeExecutor();
+    assert.ok(executor.tools.map(t => t.name).includes(QUERY_WORKSPACE_TOOL_NAME));
   });
 });

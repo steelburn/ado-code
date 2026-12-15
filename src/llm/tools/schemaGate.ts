@@ -42,6 +42,9 @@ export type ToolDomain =
  * Tool → domain. A tool missing from this map is treated as always-advertised
  * (see isAdvertised): a future or MCP-added tool must never be silently hidden
  * by a table that predates it.
+ *
+ * `load_tool_schemas` is deliberately absent: the meta-tool that promotes other
+ * schemas must itself always be advertised.
  */
 export const DOMAIN_TOOLS: Readonly<Record<ToolDomain, readonly string[]>> = {
   files: [
