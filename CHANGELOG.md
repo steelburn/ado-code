@@ -5,6 +5,13 @@ All notable changes to ADO Code will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Generated projects now test in parallel by default.** One policy table
+  (`src/shared/parallelTesting.ts`) drives every artifact: `pytest -n auto` with `pytest-xdist`
+  declared, `paratest` for PHP services, `xargs -P "$(nproc)"` fan-out for the multi-service CI
+  gates that ran serially, and a Playwright config that is parallel in CI too (`PW_WORKERS`
+  overrides, `process.env.CI ? 1` gone). The generated project `AGENTS.md` states the rule —
+  order-independent tests, single-worker runs for diagnosis only — so the agent does not
+  "fix" flakiness by serialising a suite.
 - **The tool catalogue no longer costs ~5.4k tokens on every request.** Only the
   core groups carry their full schema now; the other 11 groups are advertised by
   name and promoted per session by the new `load_tool_schemas` meta-tool. Measured

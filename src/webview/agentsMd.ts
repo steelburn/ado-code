@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { parallelTestingRule } from '../shared/parallelTesting';
 
 /**
  * AGENTS.md generation + sync.
@@ -217,7 +218,8 @@ function deriveFacts(root: string): DerivedFacts {
     const folded = new Set([compileBullet, fullSuiteBullet].filter((b): b is string => !!b));
     const kept = buildLines.filter((l) => !folded.has(l));
     buildLines.length = 0;
-    buildLines.push(...ladder, ...kept);
+    if (ladder.length > 0) { ladder.push(`- ${parallelTestingRule()}`); }
+  buildLines.push(...ladder, ...kept);
   }
 
   // Honest fallback when nothing recognizable exists.

@@ -122,7 +122,7 @@ suite('Delivery artifacts — the five CI gates', () => {
     // pytest exits 5 when it collects nothing, so an unguarded step made a
     // freshly scaffolded python repo fail its own first push.
     assert.ok(
-      gate.includes(`      - name: Run tests\n        ${guard}\n        run: pytest services -q`),
+      gate.includes(`      - name: Run tests\n        ${guard}\n        run: pytest services -q -n auto`),
       'the python test step is unguarded: pytest exits 5 on an empty run',
     );
     assert.strictEqual(

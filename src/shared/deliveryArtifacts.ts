@@ -14,6 +14,7 @@
 
 import { eventSchemaGlob, openApiGlob } from './contractArtifacts';
 import { OBSERVABILITY_PATHS } from './observabilityArtifacts';
+import { parallelServiceFanout, parallelTestCommand, parallelTestPackages } from './parallelTesting';
 
 /* -------------------------------------------------------------------------- */
 /* The five gates                                                              */
@@ -193,10 +194,10 @@ export function familyCommands(family: RuntimeFamily): FamilyCommands {
           '        with:',
           '          python-version: "3.12"',
         ],
-        install: 'python -m pip install --upgrade pip && pip install ruff mypy pytest',
+        install: `python -m pip install --upgrade pip && pip install ruff mypy pytest ${parallelTestPackages('python').join(' ')}`,
         lint: ['ruff check services'],
         typecheck: ['mypy services --ignore-missing-imports'],
-        test: ['pytest services -q'],
+        test: [parallelTestCommand('python', 'pytest services -q')],
       };
     case 'dotnet':
       return {
@@ -222,7 +223,7 @@ export function familyCommands(family: RuntimeFamily): FamilyCommands {
           'for d in services/*/; do composer install --working-dir="$d" --no-interaction --prefer-dist; done',
         lint: ['for d in services/*/; do (cd "$d" && vendor/bin/pint --test); done'],
         typecheck: ['for d in services/*/; do (cd "$d" && vendor/bin/phpstan analyse --no-progress); done'],
-        test: ['for d in services/*/; do (cd "$d" && php artisan test); done'],
+        test: [parallelServiceFanout('services/*/', parallelTestCommand('php', 'php artisan test'))],
       };
     default:
       return {
@@ -235,7 +236,7 @@ export function familyCommands(family: RuntimeFamily): FamilyCommands {
         install: 'npm ci',
         lint: ['npm run lint --if-present'],
         typecheck: ['npx tsc -b --pretty false'],
-        test: ['npm test --workspaces --if-present'],
+        test: [parallelServiceFanout('services/*/', 'npm test --if-present')],
       };
   }
 }

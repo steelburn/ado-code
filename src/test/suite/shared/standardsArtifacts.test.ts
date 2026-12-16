@@ -66,7 +66,7 @@ suite('standardsArtifacts', () => {
 
     const python = planStandardsAgentsMd(plan('python'));
     assert.ok(python.includes('app/main.py'), 'python routes live in main.py');
-    assert.ok(python.includes('`pytest`'), 'python test command');
+    assert.ok(python.includes('`pytest -n auto`'), 'python test command');
     assert.ok(
       python.includes('not scaffolded'),
       'python must not claim a resilience module it does not receive'
@@ -74,7 +74,7 @@ suite('standardsArtifacts', () => {
     assert.ok(!python.includes('packages/shared/src/resilience.ts'), 'no TS path in a python tree');
 
     assert.ok(planStandardsAgentsMd(plan('dotnet')).includes('`dotnet test`'));
-    assert.ok(planStandardsAgentsMd(plan('php-laravel')).includes('`php artisan test`'));
+    assert.ok(planStandardsAgentsMd(plan('php-laravel')).includes('`php artisan test --parallel`'));
   });
 
   test('the gateway and the rule set are stated', () => {

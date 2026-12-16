@@ -14,6 +14,7 @@
  */
 
 import { CI_GATE_IDS, runtimeFamily, type RuntimeFamily } from './deliveryArtifacts';
+import { parallelTestCommand, parallelTestingRule } from './parallelTesting';
 
 /**
  * The managed zone. Deliberately *not* ADO Code's own `ado-code:managed` markers:
@@ -265,6 +266,7 @@ export function planStandardsAgentsMd(plan: StandardsAgentsPlan): string {
     `Install, run and test from the repository root — the exact commands per package are in`,
     `\`README.md\`. The commands CI runs are the ones to trust: ${testCommand(family)}.`,
     '',
+    `**Testing:** ${parallelTestingRule()}`,
   ];
 
   return lines.join('\n');
@@ -274,11 +276,11 @@ export function planStandardsAgentsMd(plan: StandardsAgentsPlan): string {
 function testCommand(family: RuntimeFamily): string {
   switch (family) {
     case 'python':
-      return '`pytest`';
+      return '`' + parallelTestCommand('python', 'pytest') + '`';
     case 'dotnet':
       return '`dotnet test`';
     case 'php':
-      return '`php artisan test`';
+      return '`' + parallelTestCommand('php', 'php artisan test') + '`';
     case 'node':
     default:
       return '`npm test`';

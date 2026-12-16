@@ -38,6 +38,7 @@ import type { ContractPlan } from './contractArtifacts';
 import { dotnetEdgeGuardFiles, phpEdgeGuardFiles, pythonEdgeGuardFiles } from './securityEdgeGuards';
 import { planDeliveryFiles } from './deliveryFiles';
 import { planStandardsAgentsMd } from './standardsArtifacts';
+import { PYTEST_ADDOPTS_LINE, parallelTestCommand, parallelTestPackages } from './parallelTesting';
 
 export const MONOREPO_STACKS: readonly MonorepoStackDescriptor[] = [
   {
@@ -81,7 +82,7 @@ export const MONOREPO_STACKS: readonly MonorepoStackDescriptor[] = [
     manifest: 'pyproject.toml',
     install: 'uv sync',
     build: 'uv build',
-    test: 'uv run pytest',
+    test: parallelTestCommand('python', 'uv run pytest'),
     image: BASE_IMAGES.python,
   },
 ];
@@ -537,10 +538,10 @@ function phpLaravelTree(plan: MonorepoTreePlan, stack: MonorepoStackDescriptor):
         ],
         require: { php: '^8.3' },
         scripts: {
-          test: 'phpunit --colors=always',
+          test: 'paratest',
           build: 'composer install --no-dev --optimize-autoloader',
         },
-        'require-dev': { 'phpunit/phpunit': '^11.0' },
+        'require-dev': { 'phpunit/phpunit': '^11.0', 'brianium/paratest': '^7.0' },
       },
       null,
       2
@@ -611,9 +612,9 @@ function phpLaravelTree(plan: MonorepoTreePlan, stack: MonorepoStackDescriptor):
           'laravel/framework': '^11.0',
           ...(plan.sharedPackage ? { [`${scope}/contracts`]: '*' } : {}),
         },
-        'require-dev': { 'phpunit/phpunit': '^11.0' },
+        'require-dev': { 'phpunit/phpunit': '^11.0', 'brianium/paratest': '^7.0' },
         autoload: { 'psr-4': { [`Services\\${pascal(name)}\\`]: 'src/' } },
-        scripts: { test: 'phpunit --colors=always' },
+        scripts: { test: 'paratest' },
       },
       null,
       2
@@ -726,9 +727,15 @@ function pythonTree(plan: MonorepoTreePlan, stack: MonorepoStackDescriptor): Rec
       '[tool.uv.workspace]',
       `members = [${members.map((member) => `"${member}"`).join(', ')}]`,
       '',
+      '[dependency-groups]',
+      // pytest-xdist is what makes -n auto exist, so the parallel default
+      // and the package providing it are declared together.
+      `dev = ["pytest>=8.3"${parallelTestPackages('python').map((p) => `, "${p}>=3.6"`).join('')}]`,
+      '',
       '[tool.pytest.ini_options]',
       'testpaths = ["services"]',
       'pythonpath = ["."]',
+      PYTEST_ADDOPTS_LINE,
       '',
     ].join('\n'),
     '.python-version': '3.12\n',

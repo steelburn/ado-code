@@ -615,6 +615,7 @@ export class ProjectCreationService {
         'laravel/sail': '^1.26',
         'mockery/mockery': '^1.6',
         'nunomaduro/collision': '^8.0',
+        'brianium/paratest': '^7.0',
         'phpunit/phpunit': '^11.0',
       },
       autoload: {

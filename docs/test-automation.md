@@ -193,3 +193,25 @@ with [project-scaffolding.md](project-scaffolding.md):
 
 Once those land, this track can be built in either order relative to the per-stack architecture
 branches: template → generator → deps plan → tests → docs.
+
+## 14. Parallel by default
+
+Generated projects are parallel from the first run; the policy lives in `src/shared/parallelTesting.ts`
+and every artifact derives from it (monorepo stack descriptors, the CI gate, the standards block, the
+generated project `AGENTS.md`, the standalone suite).
+
+- **The flag and its provider ship together.** `pytest -n auto` without `pytest-xdist` is a collection
+  error, not a slow run, so `parallelTestPackages()` is asserted against every emitted flag (T:
+  `parallelTesting.test.ts`).
+- **Only where the runner needs help.** vitest/jest/node:test parallelise files and xUnit parallelises
+  collections already, so those families carry no flag — decoration that reads like the thing doing
+  the work.
+- **Fan-out for monorepos.** npm workspaces run sequentially and a shell `for` loop serialises a
+  six-service repo to its slowest service times six, so the CI gate uses `xargs -P "$(nproc)"`.
+  xargs still exits 120/123 when a worker fails, so the gate stays red.
+- **Playwright is parallel in CI too** (`workers: PW_WORKERS ?? 50%`, one worker per half the cores) —
+  the old `process.env.CI ? 1` traded the whole win away on the one machine that needed it.
+- **One suite at a time per terminal.** The runner already saturates the cores; fanning out across
+  suites on top of that only oversubscribes.
+- **A single-worker run is diagnosis, never a committed default** — that is the rule the generated
+  `AGENTS.md` carries, because a test that only passes serially shares state.
