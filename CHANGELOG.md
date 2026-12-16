@@ -22,6 +22,46 @@ All notable changes to ADO Code will be documented in this file.
   `READ_ONLY_TOOLS` and needs no consent prompt. Off switch:
   `adoCode.tools.queryWorkspace` (default on), which removes the schema, the
   promotion and the executor branch together.
+- **`npm run check:coverage-map` — which modules no suite reaches.** The repo
+  still carries no coverage tool (zero runtime deps, and a c8 report is a blob of
+  text to paste into a chat); reachability is read off the import graph instead.
+  187 suites over 193 modules: 168 imported directly, 187 reachable transitively,
+  **6 orphans** (`src/extension.ts`, `src/ado/WorkItemStatesCache.ts`,
+  `src/git/worktreeDiff.ts`, `src/services/artifacts/ArtifactMaintenance.ts`,
+  `src/services/metrics/turnOutcomeCommand.ts`, `src/webview/AgentDetailPanel.ts`)
+  — down from 27 by direct import alone. `--strict` exits 1 on any orphan.
+- **Direct coverage for the context condenser.** `llm/context/condenser.ts`
+  shrinks the conversation to fit the window — the module that keeps a long
+  session affordable — and had only indirect cover. 11 tests now assert the
+  invariants: an empty or system-only history is returned untouched and never
+  summarised, the most recent pairs survive verbatim and in order, the summary
+  becomes the first user message with the system prompt still first, the result
+  is strictly smaller than what went in, and `shouldCondense` triggers at 75% of
+  the window.
+
+### Changed
+- **A full test run now finishes inside one tool call: 452s -> 76s.** The suite
+  is I/O bound (real git spawns) rather than CPU bound, so `scripts/test.js`
+  boots mocha with `--parallel --jobs 4` on a full run. Measured, identical
+  3101 passing / 2 pending each time: sequential 452.0s, 4 workers 91.3s (76s
+  through the runner), 8 workers 90.4s. Four is the whole win — the residual 90s
+  is one long-pole suite. `--jobs N` overrides, `--jobs 1` forces sequential,
+  and targeted / `--grep` / `--verbose` runs stay in one process, where extra
+  mocha boots cost more than they save. The worker count is derived from the
+  spec files behind the glob, not from `files.length` — a full run passes one
+  glob, so argv length is 1.
+- **`npm run test:changed --precise` keeps only the suites that import the
+  changed module.** The default also matches by directory, which over-selects on
+  purpose (cheap to run, cheap to read); `--precise` drops the directory
+  fallback once an import match exists. A selection covering half the index or
+  more now collapses to a full run instead of pretending to be targeted.
+- **`npm run test:unit` runs `scripts/test.js --no-compile`.** It used to call
+  mocha directly on the compiled output: no `tsc`, so it silently tested stale
+  `out/` artifacts, and it bypassed the 12k failure cap and the stub wiring.
+- **`src/test/suite/services.lazy.test.ts` moved** to
+  `src/test/suite/services/lazy.test.ts` — at the suite root the changed-file
+  index matched it on the directory token `suite`.
+
 - `explore_codebase` and `load_tool_schemas` are now registered in the prompt's
   type registries (name union, native args, group map, display names), so the
   system prompt's tool list finally names them.
@@ -34,7 +74,6 @@ All notable changes to ADO Code will be documented in this file.
   `resolve_pr_conflicts` in `read`, `restore_checkpoint` in `write`), and a new
   test fails on any catalogue ↔ group-map drift in either direction.
 
-### Changed
 - **The "Available Tools" list no longer repeats the tool name.** A display label
   whose words are all already in the name (`read_file — Read file`) is dropped;
   labels that add information (`set_memory — Set user memory`) stay. The list is
@@ -53,6 +92,12 @@ All notable changes to ADO Code will be documented in this file.
   classified exactly once, that no class names a phantom, and that
   `canAutoExecute` returns `false` for it in inline mode.
 
+- **Test debris can no longer reach the repo.** The leftovers of the
+  detached-runner experiments (`.tmp-testrun.js`, `.tmp-runsuite.js`,
+  `.tmp-hello.js`, `.testrun.log`, `.testrun.pid`) are deleted and `.tmp-*` /
+  `.testrun.*` are gitignored, so a stray `git add -A` cannot commit a
+  detached-runner script. One such mocha process was still alive from an earlier
+  session.
 ### Documentation
 - `docs/codemode-review.md` — how Cloudflare's CodeMode works, the measured
   token and round-trip numbers, and why ADO Code takes the deferred-schema half

@@ -71,7 +71,10 @@ _…digest cut at 600 characters._
 Cheap by default; the Electron host is the exception, not the routine gate.
 - every edit: `npm run compile` (~3s, incremental)
 - while iterating: `npm run test:changed` — only the suites the diff touches (`--dry-run` lists them, `--grep <name>` narrows further)
-- before commit: `npm test` — all 132 suites headlessly under scripts/vscode-stub.js: 2049 tests, ~95s, ONE line of output when green, failure block capped at 12k chars
+  - add `--precise` (`npm run test:precise`) to keep only suites that actually *import* a changed module; the default also matches by directory, which over-selects on purpose (cheap to run, cheap to read)
+  - a selection covering half the index or more collapses to the full suite instead of pretending to be targeted
+- before commit: `npm test` — all 187 suites headlessly under scripts/vscode-stub.js: 3101 tests, ONE line of output when green, failure block capped at 12k chars. A full run fans out to 4 mocha workers by default (~91s vs 452s sequential; `--jobs N` overrides, `--jobs 1` for sequential). Targeted, `--grep` and `--verbose` runs stay in one process, where extra boots cost more than they save
+- after adding or removing source modules: `npm run check:coverage-map` — lists the modules under src/ that no suite reaches (`--strict` exits 1 on any orphan). No coverage tool in this repo: reachability is read off the import graph, so the answer stays a few lines instead of a report
 - before a PR, or where the real vscode API is the thing under test: `npm run test:host` (minutes, GUI, very noisy). The stub is permissive, so this is the only check that catches a vacuous pass — which is why it stays available, not why it stays routine.
 - after packaging, before shipping a .vsix: `npm run smoke:vsix` — payload assertions take ~1s; the default also boots the *extracted artifact* in a real host (~2.5 min) to check it activates, registers the portal commands and ships its webview bundle. `--no-host` for the cheap pass, `--keep` to inspect the temp extraction.
 - A red run prints the failing tests only. Read that block; do not re-run the whole suite to "see" a failure.

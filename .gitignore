@@ -10,3 +10,7 @@ dist/
 # Local scratch: agent temp scripts and per-machine editor settings
 .ado-scratch-probe/
 .vscode/
+
+# Local scratch from agent runs and detached test / smoke runs
+.tmp-*
+.testrun.*

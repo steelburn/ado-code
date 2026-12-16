@@ -1,8 +1,8 @@
 import * as assert from 'assert';
 
-import { createServices, createServiceFactories, Services } from '../../services';
-import { lazyServices, ServiceFactories } from '../../shared/lazyServices';
-import { logger } from '../../services/logger';
+import { createServices, createServiceFactories, Services } from '../../../services';
+import { lazyServices, ServiceFactories } from '../../../shared/lazyServices';
+import { logger } from '../../../services/logger';
 
 // Guardrail for P3: `createServices()` must hand back a container whose
 // services are built on first use.

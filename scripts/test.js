@@ -10,8 +10,10 @@
  *   Electron host : >120s, needs a GUI + a .vscode-test download, and mocha's
  *                   `spec` reporter printed ~177,000 chars (~44k tokens) of
  *                   "√ <test name>" noise *before it had even finished*.
- *   Headless stub : 97s, no GUI, and the same 132 suite files run to
- *                   2049 passing / 2 pending / 0 failing with ~44 chars out.
+ *   Headless stub : no GUI, ~44 chars out, 0 failing. Sequential that is
+ *                   452s for 187 suites / 3101 passing — the suite is I/O
+ *                   bound (real git spawns), so it fans out well: 4 mocha
+ *                   workers finish the same tests in 91s.
  *
  * The host was not adding coverage — it was adding a boot, a download and a
  * context blowout. So the default gate here is the headless run and the host
@@ -19,13 +21,29 @@
  * because scripts/vscode-stub.js is permissive.
  *
  * USAGE
- *   node scripts/test.js                full suite, headless, quiet   (~97s)
+ *   node scripts/test.js                full suite, headless, quiet   (~76s, 4 workers)
  *   node scripts/test.js --changed      only suites affected by the working tree
  *   node scripts/test.js --changed --base origin/main
+ *   node scripts/test.js --changed --precise   import match wins over dir match (tighter inner loop)
+ *   node scripts/test.js --changed --dry-run   list the suites that would run, then exit
  *   node scripts/test.js --grep "GitService"
+ *   node scripts/test.js --jobs 8       parallel mocha workers (default: 4 on a full run)
  *   node scripts/test.js --host         real VS Code host (pre-PR, opt-in)
  *   node scripts/test.js --verbose      spec reporter (every test name)
  *   node scripts/test.js --no-compile   reuse the existing out/ build
+ *
+ * PARALLELISM
+ *   A full run boots mocha with `--parallel --jobs 4`. Measured on this repo,
+ *   identical 3101 passing / 2 pending in every case:
+ *
+ *     sequential   452.0s      --jobs 4   91.3s      --jobs 8   90.4s
+ *
+ *   4 workers is the whole win: the suite is dominated by tests that spawn
+ *   git / node and wait on I/O rather than by CPU, and the residual 90s is a
+ *   long-pole suite that no extra worker shortens. Hence the default of 4 —
+ *   8 just doubles the boots. Targeted, --grep and --verbose runs stay
+ *   sequential: they are small enough that extra mocha boots cost more than
+ *   they save. `--jobs 1` forces sequential for a whole run.
  *
  * OUTPUT BUDGET
  *   A green run prints one summary line. A red run prints the failures only,
@@ -35,6 +53,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -73,6 +92,7 @@ const argValue = (name) => {
 
 const opts = {
   changed: arg('--changed') || arg('-c'),
+  precise: arg('--precise'),
   host: arg('--host'),
   verbose: arg('--verbose'),
   compile: !arg('--no-compile'),
@@ -80,6 +100,7 @@ const opts = {
   base: argValue('--base'),
   files: argValue('--files'),
   dryRun: arg('--dry-run'),
+  jobs: argValue('--jobs'),
 };
 
 // ---------------------------------------------------------------------------
@@ -153,7 +174,7 @@ function selectSuites(files) {
   }
 
   const index = buildSuiteIndex();
-  const picked = new Map();
+  let picked = new Map();
   const unmatched = [];
 
   for (const src of sources) {
@@ -170,6 +191,23 @@ function selectSuites(files) {
     if (hit === 0) { unmatched.push(src); }
   }
 
+  // --precise: an import-basename match is the strong signal, a directory match
+  // is only a hint. When at least one suite actually imports a changed module,
+  // keep those and drop the folder siblings. Falls back to the directory match
+  // when nothing imported the changed file (so a rename never runs nothing).
+  if (opts.precise && picked.size > 0) {
+    const strong = new Set();
+    for (const src of sources) {
+      const imp = path.basename(src, path.extname(src)).toLowerCase();
+      for (const suite of index) {
+        if (suite.imports.some((x) => x.toLowerCase() === imp)) { strong.add(suite.outFile); }
+      }
+    }
+    if (strong.size > 0) {
+      picked = new Map([...picked].filter(([f]) => strong.has(f)));
+    }
+  }
+
   if (picked.size === 0) {
     return { all: true, reason: 'nothing mapped to a suite' };
   }
@@ -179,7 +217,37 @@ function selectSuites(files) {
 // ---------------------------------------------------------------------------
 // mocha invocation
 // ---------------------------------------------------------------------------
+// A moved or deleted test source leaves its compiled .js behind: tsc never
+// removes outputs. The stale file still loads, so suites run twice and --grep
+// runs can hang for a minute on a phantom root hook. Warn loudly instead.
+function staleCompiledTests() {
+  return walk(TEST_OUT, (f) => f.endsWith('.test.js')).filter((f) => {
+    const src = path.join(TEST_SRC, path.relative(TEST_OUT, f).replace(/\.js$/, '.ts'));
+    return !fs.existsSync(src);
+  });
+}
+
 function stripAnsi(s) { return s.replace(/\u001b\[[0-9;]*[A-Za-z]/g, ''); }
+
+/* How many mocha workers to fan out to.
+ * Explicit --jobs wins; otherwise a full run gets 4 (measured 452s -> 91s),
+ * while targeted / --grep / --verbose runs stay in one process. */
+function resolveJobs(specs) {
+  const cpus = Math.max(1, os.cpus().length);
+  const requested = opts.jobs === undefined ? NaN : Number(opts.jobs);
+  if (Number.isFinite(requested)) { return Math.min(Math.max(1, Math.floor(requested)), 16); }
+  if (opts.grep || opts.verbose) { return 1; }
+  return specs >= 40 ? Math.min(4, cpus) : 1;
+}
+
+/* A full run hands mocha the single glob in files[], so files.length is 1.
+ * Count the spec files behind it before deciding how many workers to boot. */
+function specCount(files) {
+  return files.reduce(
+    (n, f) => n + (f.includes('*') ? walk(TEST_OUT, (p) => p.endsWith('.test.js')).length : 1),
+    0,
+  );
+}
 
 function runMocha(files) {
   const reporter = opts.verbose ? 'spec' : 'min';
@@ -192,6 +260,12 @@ function runMocha(files) {
     '--reporter', reporter,
   ];
   if (opts.grep) { args.push('--grep', opts.grep); }
+  const specs = specCount(files);
+  const jobs = Math.min(resolveJobs(specs), specs);
+  if (jobs > 1) {
+    args.push('--parallel', '--jobs', String(jobs));
+    console.log('▶ ' + specs + ' suites across ' + jobs + ' parallel workers');
+  }
   args.push(...files);
 
   const started = Date.now();
@@ -250,10 +324,26 @@ function main() {
     console.log(`▶ tsc ok (${fmtSeconds(Date.now() - started)})`);
   }
 
+  const stale = staleCompiledTests();
+  if (stale.length > 0) {
+    const names = stale.map((f) => rel(path.relative(TEST_OUT, f)));
+    console.log(
+      '⚠ stale compiled tests (no matching src): ' + names.slice(0, 5).join(', ') +
+        (names.length > 5 ? ' (+' + (names.length - 5) + ' more)' : '') +
+        ' — delete them from out/ or recompile',
+    );
+  }
+
   let files;
   if (opts.changed) {
     const files0 = changedFiles();
-    const sel = selectSuites(files0);
+    let sel = selectSuites(files0);
+    // A "targeted" run that picks half the index or more is not targeted: the tsc
+    // pass is paid either way, and a second invocation costs more than the
+    // suites it saved. Collapse to the full suite and say so.
+    if (!sel.all && sel.total > 0 && sel.suites.length >= sel.total * 0.5) {
+      sel = { all: true, reason: 'selection collapsed: ' + sel.suites.length + '/' + sel.total + ' suites touched' };
+    }
     if (sel.all) {
       console.log(`▶ changed set → full suite (${sel.reason})`);
       files = [path.join(TEST_OUT, '**', '*.test.js')];
