@@ -2,7 +2,7 @@
 
 All notable changes to ADO Code will be documented in this file.
 
-## [Unreleased]
+## [0.8.14] - 2026-12-16
 
 ### Added
 - **Generated projects now test in parallel by default.** One policy table
