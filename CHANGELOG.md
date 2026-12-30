@@ -149,6 +149,15 @@ All notable changes to ADO Code will be documented in this file.
   the previous organization's projects — and stayed empty for good when the first fetch had
   failed on a missing PAT. The latch is keyed on the active organization id now (`projectsOrgRef`
   in `src/webview-ui/src/App.tsx`).
+- **The project list is no longer fetched again for every click.** ADO answers
+  `_apis/projects` by walking the whole organization before replying, so the call takes
+  seconds even when the organization holds a single project — the round trip itself is
+  ~30 ms, the time is ADO's. The list is cached per organization + credential for ten minutes
+  (`src/ado/projectCache.ts`): one ADO call per key, concurrent requests share it, a failure is
+  never cached, and saving the organization list invalidates it. Opening the Configuration
+  page pre-fetches every configured organization (`prefetchOrgProjects`) so the row's button is
+  answered at once; an explicit refresh sends `force`, and the row says `projects: cached` or
+  `projects: ADO took 2.4 s` so a slow ADO is visible as a slow ADO.
 
 ## [0.8.14] - 2026-12-16
 

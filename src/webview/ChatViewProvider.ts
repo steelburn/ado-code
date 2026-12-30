@@ -16,6 +16,7 @@ import { dispatchMessage, type HandlerMap } from './handlers/types';
 import { isTurnVisible, foreignRunningTurn, runningElsewhereNotice, sessionRunInfo } from '../shared/sessionRun';
 import { AdoClient, parentIdOf, isTerminalState, terminalStateForType } from '../ado/client';
 import type { AdoProject, AdoWorkItem } from '../ado/types';
+import { ProjectListCache, projectCacheKey } from '../ado/projectCache';
 import { Services } from '../services';
 import {
   WorktreeSnapshot,
@@ -365,6 +366,14 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * Handlers receive this instance through the `HostContext` slice, never the
    * provider itself.
    */
+  /**
+   * Project lists by organization + credential. /_apis/projects is a slow
+   * server-side walk (seconds even for one project) over a list that barely
+   * changes, so the Configuration page should not pay for it twice.
+   * See src/ado/projectCache.ts.
+   */
+  private readonly projectCache = new ProjectListCache();
+
   private readonly handlerMap: HandlerMap = createHandlerMap(this);
   public static readonly viewType = 'adoCode.chat';
   public _view?: vscode.WebviewView;
@@ -2976,31 +2985,51 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     if (named || typed) {
       const target = resolveOrganizationCandidate(this._context, s, message);
       if (target.error || !target.url) return [];
-      // Same organization as the binding: the live client already carries its
-      // url and PAT, and it stays in step with the binding.
+      // The organization the workspace is bound to: the live client already
+      // carries its url and PAT, and it stays in step with the binding.
       if (!typed && active.id && target.id === active.id) {
-        return this.services.ado.getProjects();
+        return this.projectList(target.id || target.url, active.pat, () => this.services.ado.getProjects());
       }
       const pat = typed || target.pat;
       if (!pat) return [];
-      const temp = new AdoClient(target.id || target.name, pat, target.url);
-      return temp.getProjects();
+      return this.projectList(target.id || target.url, pat, () =>
+        new AdoClient(target.id || target.name, pat, target.url).getProjects()
+      );
     }
     if (!active.url || !active.pat || active.error) {
       return [];
     }
-    return this.services.ado.getProjects();
+    return this.projectList(active.id || active.url, active.pat, () => this.services.ado.getProjects());
+  }
+
+  /**
+   * One organization's project list, through the cache. ADO answers
+   * /_apis/projects by walking the whole organization, which takes seconds even
+   * when it holds a single project, and the list barely changes — so the same
+   * organization + credential is asked once and remembered.
+   */
+  private async projectList(
+    orgKey: string,
+    pat: string,
+    list: () => Promise<AdoProject[]>,
+    force = false,
+  ): Promise<AdoProject[]> {
+    const result = await this.projectCache.run(projectCacheKey(orgKey, pat), list, { force });
+    return result.projects;
   }
 
   /**
    * Project list for ONE configured organization (the Configuration page rows).
    * The row names the organization by id; it need not be the active one, and it
-   * may hold its own PAT or borrow the global one. Errors come back as a
-   * message instead of an empty list, so the row can say why it is empty.
+   * may hold its own PAT or borrow the global one. Errors come back as a message
+   * instead of an empty list, so the row can say why it is empty.
+   *
+   * The answer carries `cached` + `elapsedMs` so the row can show where the time
+   * went: a slow ADO is visible as a slow ADO instead of a stuck button.
    */
   public async fetchOrgProjects(
-    message: { organizationId?: string; organization?: string; pat?: string },
-  ): Promise<{ projects: AdoProject[]; error?: string }> {
+    message: { organizationId?: string; organization?: string; pat?: string; force?: boolean },
+  ): Promise<{ projects: AdoProject[]; error?: string; cached?: boolean; elapsedMs?: number }> {
     const s = getSettings();
     const target = resolveOrganizationCandidate(this._context, s, message);
     if (target.error) return { projects: [], error: target.error };
@@ -3008,17 +3037,47 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const typed = (message.pat ?? '').trim();
     const pat = typed || target.pat;
     if (!pat) {
-      return { projects: [], error: 'No PAT for this organization — add one here, or set the global PAT.' };
+      return { projects: [], error: 'No PAT for this organization — add one here or set the global PAT.' };
     }
     try {
       const active = getActiveOrg(this._context, s);
-      if (!typed && active.id && target.id === active.id) {
-        return { projects: await this.services.ado.getProjects() };
-      }
-      const temp = new AdoClient(target.id || target.name, pat, target.url);
-      return { projects: await temp.getProjects() };
+      const list = () =>
+        !typed && active.id && target.id === active.id
+          ? this.services.ado.getProjects()
+          : new AdoClient(target.id || target.name, pat, target.url).getProjects();
+      const result = await this.projectCache.run(
+        projectCacheKey(target.id || target.url, pat),
+        list,
+        { force: message.force === true },
+      );
+      return { projects: result.projects, cached: result.cached, elapsedMs: result.elapsedMs };
     } catch (err) {
       return { projects: [], error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * Warm the project cache for every configured organization, in the background,
+   * and push each list to the webview as it lands. Opening the Configuration page
+   * starts the call instead of the click on a row: the ADO listing is slow even
+   * for an organization with one project, and the click should not pay for it.
+   */
+  public prefetchOrgProjects(): void {
+    for (const org of organizationList(getSettings())) {
+      const organizationId = org.id;
+      if (!organizationId) continue;
+      void this.fetchOrgProjects({ organizationId })
+        .then(result => {
+          if (result.error) return; // the row reports its own error when asked
+          this.postMessage({
+            type: 'orgProjectList',
+            organizationId,
+            projects: result.projects.map(p => ({ id: p.id, name: p.name, state: p.state })),
+            cached: result.cached === true,
+            elapsedMs: result.elapsedMs,
+          });
+        })
+        .catch(() => { /* a prefetch never surfaces an error */ });
     }
   }
 
@@ -3290,6 +3349,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       this.postMessage({ type: 'error', message: 'Failed to save ' + first + more });
       if (staleManifest) await this.offerReloadForStaleSettings();
     }
+    // A saved url or PAT invalidates the project lists cached for them.
+    this.projectCache.invalidate();
   }
 
   /** True while an LLM turn or a delegated agent run is in flight. Anything
@@ -5992,6 +6053,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   public openSettings(): void {
     this.focus();
     this.postMessage({ type: 'openSettings' });
+    // The page's rows want project lists; ADO is slow to list them, so start
+    // asking now instead of when a row's button is clicked.
+    this.prefetchOrgProjects();
   }
 
   /**

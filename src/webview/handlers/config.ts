@@ -208,6 +208,8 @@ export function configHandlers(host: HostContext) {
           type: 'orgProjectList',
           organizationId: message.organizationId,
           projects: result.projects.map(p => ({ id: p.id, name: p.name, state: p.state })),
+          cached: result.cached === true,
+          elapsedMs: result.elapsedMs,
           ...(result.error ? { error: result.error } : {}),
         });
       } catch (err) {

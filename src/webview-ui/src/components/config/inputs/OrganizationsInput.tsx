@@ -71,6 +71,8 @@ export function OrganizationsInput({ value, onChange, activeId, onUse }: Props) 
   const [projectsById, setProjectsById] = useState<Record<string, string[]>>({});
   const [projectsLoadingId, setProjectsLoadingId] = useState('');
   const [projectsError, setProjectsError] = useState<Record<string, string>>({});
+  /** Where the list came from: ADO (and how long it took) or the host's cache. */
+  const [projectsTiming, setProjectsTiming] = useState<Record<string, { cached: boolean; elapsedMs: number }>>({});
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
@@ -86,6 +88,10 @@ export function OrganizationsInput({ value, onChange, activeId, onUse }: Props) 
         .map((p: { name?: string }) => String(p.name || ''))
         .filter(Boolean);
       setProjectsById(prev => ({ ...prev, [id]: names }));
+      setProjectsTiming(prev => ({
+        ...prev,
+        [id]: { cached: msg.cached === true, elapsedMs: Number(msg.elapsedMs) || 0 },
+      }));
       setProjectsError(prev => {
         if (!(id in prev)) return prev;
         const next = { ...prev };
@@ -97,8 +103,12 @@ export function OrganizationsInput({ value, onChange, activeId, onUse }: Props) 
     return () => window.removeEventListener('message', handler);
   }, []);
 
-  /** Ask the host for the project list of ONE organization. */
-  const loadProjects = (org: AdoOrg) => {
+  /**
+   * Ask the host for the project list of ONE organization. A list we already
+   * have is a refresh (`force`), so the host's cache does not just hand the same
+   * stale answer back.
+   */
+  const loadProjects = (org: AdoOrg, force = false) => {
     if (!org.id) return;
     setProjectsLoadingId(org.id);
     vscode.postMessage({
@@ -106,6 +116,7 @@ export function OrganizationsInput({ value, onChange, activeId, onUse }: Props) 
       organizationId: org.id,
       organization: org.name,
       ...(org.pat ? { pat: org.pat } : {}),
+      ...(force ? { force: true } : {}),
     });
   };
 
@@ -195,10 +206,14 @@ export function OrganizationsInput({ value, onChange, activeId, onUse }: Props) 
                 className="config-org-projects"
                 type="button"
                 disabled={!org.id || projectsLoadingId === org.id}
-                onClick={() => loadProjects(org)}
+                onClick={() => loadProjects(org, Boolean(org.id && projectsById[org.id]))}
                 title="List this organization's projects"
               >
-                {projectsLoadingId === org.id ? 'Loading…' : 'Projects'}
+                {projectsLoadingId === org.id
+                  ? 'Loading…'
+                  : org.id && projectsById[org.id]
+                    ? `Projects (${projectsById[org.id].length})`
+                    : 'Projects'}
               </button>
             </div>
             {!!org.id && !!projectsError[org.id] && (
@@ -213,6 +228,13 @@ export function OrganizationsInput({ value, onChange, activeId, onUse }: Props) 
             />
             <div className="config-org-status">
               <span>host: {host || 'dev.azure.com (from the id)'}</span>
+              {org.id && projectsTiming[org.id] && (
+                <span>
+                  {projectsTiming[org.id].cached
+                    ? 'projects: cached'
+                    : `projects: ADO took ${(projectsTiming[org.id].elapsedMs / 1000).toFixed(1)} s`}
+                </span>
+              )}
               <span>
                 {org.hasPat || org.pat
                   ? 'PAT: its own'

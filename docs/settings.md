@@ -130,6 +130,17 @@ hides those two rows as soon as an array exists.
   resolved on its own (its own PAT first, then the global one for a cloud host), so a row
   lists a project without the webview ever holding a credential; a failure says why it is
   empty (no PAT, no url) instead of returning `[]`.
+- **Project lists are cached.** ADO answers `_apis/projects` by walking the whole
+  organization before replying — seconds, even when the organization holds a single
+  project — and the list barely changes, so the call is made once per organization +
+  credential and remembered for ten minutes (`src/ado/projectCache.ts`; the key folds in a
+  fingerprint of the PAT, since a different token can see a different set of projects).
+  Opening the Configuration page starts the call (`prefetchOrgProjects`) instead of the
+  click on a row, concurrent requests for the same key share one call, and a failed call is
+  never cached. The button re-asks ADO explicitly (`force`), and the row reports where the
+  list came from — `projects: cached` or `projects: ADO took 2.4 s` — so a slow ADO reads as
+  a slow ADO rather than a stuck UI. Saving the organization list invalidates the cache,
+  because a url or PAT edit changes what was cached for it.
 
 ## Where credentials live
 

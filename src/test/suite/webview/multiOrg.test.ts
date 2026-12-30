@@ -707,4 +707,64 @@ suite('per-organization project list', () => {
       assert.deepStrictEqual(res.projects, []);
     });
   });
+
+  test('the same organization is listed once — the second answer comes from the cache', async () => {
+    await withProjects(async seen => {
+      await installSecrets({ [SECRET_KEYS.orgPat(FABRIKAM.id)]: 'PAT-FABRIKAM' }, [FABRIKAM.id]);
+      await cfg().update('organizations', [CONTOSO, FABRIKAM], vscode.ConfigurationTarget.Global);
+      const ctx = ctxWithState({});
+      await setActiveOrganization(ctx, CONTOSO.id);
+      const provider = providerFor(ctx);
+      const first = await provider.fetchOrgProjects({ organizationId: FABRIKAM.id });
+      const second = await provider.fetchOrgProjects({ organizationId: FABRIKAM.id });
+      assert.strictEqual(seen.length, 1, 'ADO is asked once, not once per click');
+      assert.strictEqual(first.cached, false);
+      assert.strictEqual(second.cached, true);
+      assert.deepStrictEqual(second.projects, first.projects);
+      assert.strictEqual(typeof first.elapsedMs, 'number', 'the row can show how long ADO took');
+    });
+  });
+
+  test('force re-asks ADO — the row refresh', async () => {
+    await withProjects(async seen => {
+      await installSecrets({ [SECRET_KEYS.orgPat(FABRIKAM.id)]: 'PAT-FABRIKAM' }, [FABRIKAM.id]);
+      await cfg().update('organizations', [CONTOSO, FABRIKAM], vscode.ConfigurationTarget.Global);
+      const ctx = ctxWithState({});
+      await setActiveOrganization(ctx, CONTOSO.id);
+      const provider = providerFor(ctx);
+      await provider.fetchOrgProjects({ organizationId: FABRIKAM.id });
+      const refreshed = await provider.fetchOrgProjects({ organizationId: FABRIKAM.id, force: true });
+      assert.strictEqual(seen.length, 2, 'a refresh is a real request');
+      assert.strictEqual(refreshed.cached, false);
+    });
+  });
+
+  test('opening the Configuration page warms the lists before a row is clicked', async () => {
+    await withProjects(async seen => {
+      await installSecrets({ [SECRET_KEYS.orgPat(FABRIKAM.id)]: 'PAT-FABRIKAM' }, [FABRIKAM.id]);
+      await cfg().update('organizations', [CONTOSO, FABRIKAM], vscode.ConfigurationTarget.Global);
+      const ctx = ctxWithState({});
+      await setActiveOrganization(ctx, CONTOSO.id);
+      const provider = providerFor(ctx);
+      provider.prefetchOrgProjects();
+      const row = await provider.fetchOrgProjects({ organizationId: FABRIKAM.id });
+      assert.strictEqual(row.cached, true, 'the click is answered from the prefetch');
+      assert.strictEqual(seen.filter(s => s.url === FABRIKAM.url).length, 1, 'the prefetch is the only call');
+    });
+  });
+
+  test('a PAT change is a different list, not the cached one', async () => {
+    await withProjects(async seen => {
+      await installSecrets({ [SECRET_KEYS.orgPat(FABRIKAM.id)]: 'PAT-FABRIKAM' }, [FABRIKAM.id]);
+      await cfg().update('organizations', [CONTOSO, FABRIKAM], vscode.ConfigurationTarget.Global);
+      const ctx = ctxWithState({});
+      await setActiveOrganization(ctx, CONTOSO.id);
+      const provider = providerFor(ctx);
+      await provider.fetchOrgProjects({ organizationId: FABRIKAM.id });
+      const retyped = await provider.fetchOrgProjects({ organizationId: FABRIKAM.id, pat: 'PAT-ROTATED' });
+      assert.strictEqual(seen.length, 2, 'a different credential cannot reuse the list');
+      assert.strictEqual(seen[1].pat, 'PAT-ROTATED');
+      assert.strictEqual(retyped.cached, false);
+    });
+  });
 });

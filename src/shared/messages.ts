@@ -100,7 +100,7 @@ export type WebviewToExtensionMessage =
   | { type: 'fetchProjects'; organizationId?: string; organization?: string; pat?: string }
   // Per-organization project list for the Configuration page rows: a row may
   // name an organization that is NOT the one this workspace is bound to.
-  | { type: 'fetchOrgProjects'; organizationId?: string; organization?: string; pat?: string }
+  | { type: 'fetchOrgProjects'; organizationId?: string; organization?: string; pat?: string; force?: boolean }
   | { type: 'validateAdo'; organizationId?: string; organization?: string; pat?: string }
   | { type: 'fetchModels'; provider?: string; apiUrl?: string; apiKey?: string }
   // A project belongs to the organization it was listed for: the message carries
@@ -246,7 +246,7 @@ export type ExtensionToWebviewMessage =
   | { type: 'taskReplies'; workItemId: number; comments: WorkItemComment[] }
   // Project selection
   | { type: 'projectList'; projects: Array<{ id: string; name: string; state: string }> }
-  | { type: 'orgProjectList'; organizationId?: string; projects: Array<{ id: string; name: string; state: string }>; error?: string }
+  | { type: 'orgProjectList'; organizationId?: string; projects: Array<{ id: string; name: string; state: string }>; error?: string; cached?: boolean; elapsedMs?: number }
   | { type: 'adoValidation'; ok: boolean; organization?: string; projectCount?: number; error?: string }
   // Open the in-webview Configuration page (host-side trigger, e.g. from the
   // chat kebab "Configuration…" menu item).
