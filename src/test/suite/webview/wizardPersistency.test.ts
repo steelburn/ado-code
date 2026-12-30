@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
+import { handles, hostSource } from './hostSource';
 import {
   CONFIG_SETTING_KEYS,
   WIZARD_CONFIG_KEYS,
@@ -237,9 +238,11 @@ suite('Wizard persistency — webview wiring (F1/F3/F4/F5/F6)', () => {
 
 suite('Wizard ADO check — host wiring', () => {
   test('the host probes the ADO configuration without a project', () => {
-    const src = read(HOST);
-    assert.ok(/case 'validateAdo': \{/.test(src), 'the webview can ask for an ADO probe');
-    assert.ok(/private async validateAdo\(/.test(src), 'the probe lives on the provider');
+    const src = hostSource();
+    assert.ok(handles(src, 'validateAdo'), 'the webview can ask for an ADO probe');
+    // Visibility is incidental: the handler map reaches it through the
+    // HostContext slice, which is why it is public.
+    assert.ok(/\basync validateAdo\(/.test(src), 'the probe lives on the provider');
     assert.ok(/type: 'adoValidation'/.test(src), 'the verdict is posted back to the wizard');
     assert.ok(
       /return \{ ok: true, organization, projectCount: projects\.length \};/.test(src),

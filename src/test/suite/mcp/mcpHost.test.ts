@@ -62,7 +62,7 @@ class TestServer {
       return;
     }
 
-    let message: any = {};
+    let message: any;
     try {
       message = JSON.parse(body);
     } catch {

@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { CATEGORIES } from '../../../config/catalog';
+import { handles, hostSource } from '../webview/hostSource';
 
 // Guard for "the portal is reachable from the UI, not just from the palette".
 //
@@ -59,7 +60,7 @@ suite('portal/enterPortalSurfaces', () => {
 
     test('the host handles the enterPortal request and always answers with the status', () => {
         const provider = read('webview', 'ChatViewProvider.ts');
-        assert.ok(provider.includes("case 'enterPortal':"), 'the request is routed');
+        assert.ok(handles(hostSource(), 'enterPortal'), 'the request is routed');
         assert.ok(provider.includes('handleEnterPortal'), 'and handled');
         assert.ok(provider.includes('status: await service.status()'), 'a reply never carries a stale session badge');
         // `apply` is the flag that separates the two surfaces.

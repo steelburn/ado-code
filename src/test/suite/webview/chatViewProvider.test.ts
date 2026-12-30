@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { ChatViewProvider, capTurnTrace, withStoredTraces } from '../../../webview/ChatViewProvider';
+import { SecretCache, SECRET_KEYS, setActiveSecretCache, resetActiveSecretCache } from '../../../config/secretStore';
 import { createChatEditorSerializer, CHAT_EDITOR_VIEW_TYPE } from '../../../webview/chatEditorSerializer';
 import { AgentProgressPanel } from '../../../webview/AgentProgressPanel';
 import { SessionMirror } from '../../../webview/SessionMirror';
@@ -332,13 +333,20 @@ async function withAdoSettings<T>(fn: () => Promise<T>): Promise<T> {
   const cfg = vscode.workspace.getConfiguration('adoCode');
   await cfg.update('adoOrganization', 'testorg', vscode.ConfigurationTarget.Global);
   await cfg.update('adoProject', 'Proj', vscode.ConfigurationTarget.Global);
-  await cfg.update('adoPat', 'pat', vscode.ConfigurationTarget.Global);
+  // Credentials live in SecretStorage since 0.8.14; the config key is ignored.
+  const secrets = new SecretCache({
+    get: async (key: string) => (key === SECRET_KEYS.adoPat ? 'pat' : undefined),
+    store: async () => { /* noop */ },
+    delete: async () => { /* noop */ },
+  });
+  await secrets.hydrate();
+  setActiveSecretCache(secrets);
   try {
     return await fn();
   } finally {
     await cfg.update('adoOrganization', undefined, vscode.ConfigurationTarget.Global);
     await cfg.update('adoProject', undefined, vscode.ConfigurationTarget.Global);
-    await cfg.update('adoPat', undefined, vscode.ConfigurationTarget.Global);
+    resetActiveSecretCache();
   }
 }
 

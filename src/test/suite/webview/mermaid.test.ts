@@ -7,6 +7,19 @@ import { renderMarkdown } from '../../../webview/markdown';
 import { WorkItemDetailPanel } from '../../../webview/WorkItemDetailPanel';
 import { AgentSummaryPanel } from '../../../webview/AgentSummaryPanel';
 
+/** Decode the HTML entities the panel escapes a field payload into. */
+function decodeHtmlAttr(html: string): string {
+  const m = html.match(/data-ado-raw="([^"]*)"/);
+  if (!m) return '';
+  return m[1].replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+}
+
+/** The img-src directive of the panel CSP, or null when it is missing. */
+function imgSrcOf(html: string): string | null {
+  const m = html.match(/img-src[^;"]*/);
+  return m ? m[0] : null;
+}
+
 suite('Mermaid Chart Rendering & Integration', () => {
   test('renderMarkdown preserves language class on code blocks including mermaid', () => {
     const input = '```mermaid\ngraph TD\n  A --> B\n```';
@@ -21,11 +34,34 @@ suite('Mermaid Chart Rendering & Integration', () => {
     assert.ok(output.includes('<code class="language-typescript">'), 'Output should contain language-typescript class');
   });
 
-  test('WorkItemDetailPanel renderAdoHtml converts markdown mermaid fences to code blocks', () => {
+  // H3: the field HTML now leaves the host as TEXT in a data attribute and is
+  // sanitised by DOMPurify in the webview (src/shared/sanitizeConfig.ts). The
+  // mermaid fence conversion is the one transform that stays host-side.
+  test('WorkItemDetailPanel renderAdoHtml carries mermaid fences for the webview sanitiser', () => {
     const input = '<p>Here is the diagram:</p>```mermaid\nflowchart LR\n  Start --> End\n```';
     const output = (WorkItemDetailPanel as any).renderAdoHtml(input);
-    assert.ok(output.includes('<pre><code class="language-mermaid">'), 'Output should contain pre with language-mermaid code block');
-    assert.ok(output.includes('Start --> End'), 'Output should preserve mermaid syntax');
+    const decoded = decodeHtmlAttr(output);
+    assert.ok(output.startsWith('<div class="ado-html" data-ado-raw="'), 'Field HTML must travel as an escaped attribute, not as live markup');
+    assert.ok(!/<p>|<pre>/.test(output), 'Escaped payload must not contain live tags');
+    assert.ok(decoded.includes('<pre><code class="language-mermaid">'), 'Payload should contain the mermaid code block');
+    assert.ok(decoded.includes('flowchart LR'), 'Payload should preserve the diagram source');
+  });
+
+  test('WorkItemDetailPanel renderAdoHtml neutralises the classic bypass payloads', () => {
+    const payloads = [
+      '<svg/onload=alert(1)>',
+      '<a href="javascript:alert(1)">x</a>',
+      '<img src=x onerror=alert(1)>',
+      '<iframe srcdoc="<script>alert(1)<\\/script>"></iframe>',
+      '<base href="https://evil.example/">',
+    ];
+    for (const payload of payloads) {
+      const out = (WorkItemDetailPanel as any).renderAdoHtml(payload);
+      // Nothing of the payload reaches the page as markup: it is all escaped
+      // into the attribute, and DOMPurify removes it when the panel inserts it.
+      assert.ok(!/<(svg|a|img|iframe|base)[\s/>]/i.test(out), 'Payload must not survive as live markup: ' + payload);
+      assert.ok(out.includes('data-ado-raw='), 'Payload must still be carried for sanitising: ' + payload);
+    }
   });
 
   test('WorkItemDetailPanel renderHtml includes mermaid script and updated CSP', () => {
@@ -47,11 +83,27 @@ suite('Mermaid Chart Rendering & Integration', () => {
       commentsHtml: '',
       bugFieldsHtml: '',
       mermaidScriptUri: 'vscode-webview-resource://test/mermaid.js',
+      sanitizeScriptUri: 'vscode-webview-resource://test/sanitize.js',
       cspSource: 'vscode-webview-resource:',
     });
 
-    assert.ok(html.includes('<script src="vscode-webview-resource://test/mermaid.js"></script>'), 'HTML should include mermaid.js script');
-    assert.ok(html.includes("script-src 'unsafe-inline' vscode-webview-resource:"), 'CSP should allow script from cspSource');
+    assert.ok(html.includes('src="vscode-webview-resource://test/sanitize.js"'), 'HTML should load the DOMPurify bundle');
+    assert.ok(html.includes('src="vscode-webview-resource://test/mermaid.js"'), 'HTML should include mermaid.js script');
+    // H3: script-src is nonce-only and every script tag carries that nonce;
+    // img-src keeps the inlined data: images and drops the http/https origins.
+    const csp = html.match(/script-src[^"]*"/);
+    assert.ok(csp, 'a script-src directive should be declared');
+    assert.ok(!/'unsafe-inline'/.test(csp ? csp[0] : ''), 'script-src must not allow inline script');
+    assert.ok(imgSrcOf(html) && !/img-src[^"]*https:/.test(html), 'img-src must not allow remote origins');
+    assert.ok(imgSrcOf(html) && /img-src[^"]*data:/.test(html), 'img-src must keep inlined data: images');
+    const nonceMatch = html.match(/script-src 'nonce-([A-Za-z0-9]+)'/);
+    assert.ok(nonceMatch, 'script-src should carry a nonce');
+    const nonce = nonceMatch ? nonceMatch[1] : '';
+    const tags = html.match(/<script[^>]*>/g) || [];
+    assert.ok(tags.length >= 3, 'expected the sanitiser, insert and mermaid script tags');
+    for (const tag of tags) {
+      assert.ok(tag.includes('nonce="' + nonce + '"'), 'every script tag must carry the CSP nonce: ' + tag);
+    }
   });
 
   test('AgentSummaryPanel renderHtml includes mermaid script and updated CSP', () => {
@@ -74,7 +126,15 @@ suite('Mermaid Chart Rendering & Integration', () => {
     const html = (AgentSummaryPanel as any).renderHtml(mockRun, summary, mockWebview, mockContext);
 
     assert.ok(html.includes('mermaid.js'), 'HTML should reference mermaid.js');
-    assert.ok(html.includes("script-src 'unsafe-inline' vscode-webview-resource:"), 'CSP should allow script from cspSource');
+    // H2: script-src is nonce-only — the summary is agent CLI output rendered as
+    // HTML, so 'unsafe-inline' must be gone and the one script tag must carry the nonce.
+    const csp = html.match(/script-src[^"]*"/);
+    assert.ok(csp, 'a script-src directive should be declared');
+    assert.ok(!/'unsafe-inline'/.test(csp ? csp[0] : ''), 'script-src must not allow inline script');
+    assert.ok(/script-src 'nonce-[A-Za-z0-9]{16,}' vscode-webview-resource:/.test(html), 'script-src should allow script only by nonce');
+    const nonce = html.match(/nonce-([A-Za-z0-9]+)/);
+    assert.ok(nonce, 'the CSP should carry a nonce');
+    assert.ok(html.includes(`<script nonce="${nonce ? nonce[1] : ''}" src=`), 'the mermaid script tag should carry the CSP nonce');
   });
 
   test('ensureXmlDeclaration prepends XML header when missing', async () => {

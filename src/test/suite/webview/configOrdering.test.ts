@@ -2,6 +2,23 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { getActiveOrg, AdoCodeSettings } from '../../../config/settings';
 import { ChatViewProvider } from '../../../webview/ChatViewProvider';
+import {
+  SecretCache,
+  setActiveSecretCache,
+  resetActiveSecretCache,
+} from '../../../config/secretStore';
+
+// Credentials live in secret storage since 0.8.14, so persistSetting needs an
+// active cache to write them to — activate() installs the real one.
+function installTestSecrets(): void {
+  setActiveSecretCache(
+    new SecretCache({
+      get: async () => undefined,
+      store: async () => undefined,
+      delete: async () => undefined,
+    }),
+  );
+}
 
 // Regression: PAT / org / project updates from the Configuration page must
 // take effect even when the workspace carries an empty or stale active-org
@@ -154,6 +171,7 @@ suite('saveConfig workspaceState sync', () => {
       await cfg.update('llmApiKey', 'llm-key', vscode.ConfigurationTarget.Global);
       const { handlers, state: st, ready } = makeProviderHarness(state);
       await ready;
+      installTestSecrets();
 
       const payload: Record<string, any> = {};
       for (const key of ['organizations', 'adoOrganization', 'adoProject', 'adoPat', 'adoServerUrl', 'llmProvider', 'llmApiUrl', 'llmApiKey', 'llmModel']) {
@@ -165,6 +183,7 @@ suite('saveConfig workspaceState sync', () => {
       assert.strictEqual(st['adoCode.activeProject'], 'NewProj', 'edited project rebinds workspaceState');
       assert.strictEqual(state['adoCode.activeOrgName'], undefined, 'unchanged org must NOT clobber (no binding written)');
     } finally {
+      resetActiveSecretCache();
       await cfg.update('adoProject', prevProj, vscode.ConfigurationTarget.Global);
       await cfg.update('adoOrganization', prevOrg, vscode.ConfigurationTarget.Global);
       await cfg.update('adoPat', prevPat, vscode.ConfigurationTarget.Global);
@@ -186,6 +205,7 @@ suite('saveConfig workspaceState sync', () => {
       await cfg.update('llmApiKey', 'llm-key', vscode.ConfigurationTarget.Global);
       const { handlers, state: st, ready } = makeProviderHarness(state);
       await ready;
+      installTestSecrets();
 
       const payload: Record<string, any> = {};
       for (const key of ['organizations', 'adoOrganization', 'adoProject', 'adoPat', 'adoServerUrl', 'llmProvider', 'llmApiUrl', 'llmApiKey', 'llmModel']) {
@@ -196,6 +216,7 @@ suite('saveConfig workspaceState sync', () => {
 
       assert.strictEqual(st['adoCode.activeProject'], undefined, 'clearing the project field clears the stale binding');
     } finally {
+      resetActiveSecretCache();
       await cfg.update('adoProject', prevProj, vscode.ConfigurationTarget.Global);
       await cfg.update('adoOrganization', prevOrg, vscode.ConfigurationTarget.Global);
       await cfg.update('adoPat', prevPat, vscode.ConfigurationTarget.Global);

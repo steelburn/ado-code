@@ -4,6 +4,7 @@ import * as path from 'path';
 import { z } from 'zod';
 import { CONFIG_SETTING_KEYS, parseSaveConfigPayload, isConfigValue } from '../../../shared/configSchema';
 import { CATEGORIES, ADVANCED_CATEGORY } from '../../../config/catalog';
+import { hostSource } from './hostSource';
 
 // Guardrail for the Stage 4 saveConfig hardening.
 //
@@ -42,7 +43,9 @@ function contributedKeys(): string[] {
 /** The host must derive _allSettings() from the canonical key list, not a copy. */
 function hostReadsCanonicalKeys(): boolean {
   const src = read('src/webview/ChatViewProvider.ts');
-  const at = src.indexOf('private _allSettings()');
+  // The method is public now: the handler modules reach it through the
+  // HostContext slice, so it can no longer be private.
+  const at = src.indexOf('_allSettings(): ConfigSettingsMap');
   assert.ok(at >= 0, '_allSettings() not found in ChatViewProvider.ts');
   const body = src.slice(at, at + 4000);
   return (
@@ -102,7 +105,7 @@ suite('Configuration saveConfig schema (Stage 4)', () => {
   });
 
   test('the saveConfig handler validates through parseSaveConfigPayload', () => {
-    const src = read('src/webview/ChatViewProvider.ts');
+    const src = hostSource();
     assert.ok(
       /parseSaveConfigPayload\(/.test(src),
       'saveConfig must validate the payload via parseSaveConfigPayload()',
