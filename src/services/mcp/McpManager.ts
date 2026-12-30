@@ -30,12 +30,12 @@ export class McpManager {
    */
   private host?: McpHostHandlers;
 
-  constructor(context: vscode.ExtensionContext) {
-    this.store = {
-      get: async (key) => context.secrets.get(key),
-      set: async (key, value) => context.secrets.store(key, value),
-      delete: async (key) => context.secrets.delete(key),
-    };
+  /**
+   * `store` is the shared secrets adapter (see `config/secretStore.ts`); the
+   * manager never touches `context.secrets` itself.
+   */
+  constructor(store: McpAuthStore) {
+    this.store = store;
     this.authUi = {
       openBrowser: async (url) => {
         try {

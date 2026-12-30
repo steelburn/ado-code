@@ -1295,7 +1295,9 @@
         "adoCode.adoPat": {
           "type": "string",
           "default": "",
-          "description": "Azure DevOps Personal Access Token",
+          "scope": "machine",
+          "description": "Azure DevOps Personal Access Token (migration only — the credential itself is stored in VS Code secret storage)",
+          "markdownDescription": "Azure DevOps Personal Access Token. ADO Code stores this credential in VS Code's **secret storage** (the OS keyring, with VS Code's fallback) and reads it from there — this setting only remains so an older value can be moved into secret storage on activation and then cleared. **Machine scope**: a workspace cannot set it and Settings Sync does not carry it.",
           "format": "password"
         },
         "adoCode.enter.portalUrl": {
@@ -1325,7 +1327,9 @@
         "adoCode.llmApiKey": {
           "type": "string",
           "default": "",
-          "description": "LLM API key",
+          "scope": "machine",
+          "description": "LLM API key (migration only — the credential itself is stored in VS Code secret storage)",
+          "markdownDescription": "LLM API key. ADO Code stores this credential in VS Code's **secret storage** (the OS keyring, with VS Code's fallback) and reads it from there — this setting only remains so an older value can be moved into secret storage on activation and then cleared. **Machine scope**: a workspace cannot set it and Settings Sync does not carry it.",
           "format": "password"
         },
         "adoCode.llmModel": {

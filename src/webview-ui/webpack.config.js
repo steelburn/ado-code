@@ -5,6 +5,7 @@ module.exports = {
   entry: {
     webview: './src/index.tsx',
     mermaid: './src/mermaidStandalone.ts',
+    sanitize: './src/sanitizeStandalone.ts',
   },
   output: {
     path: path.resolve(__dirname, '../../webview-ui-dist'),

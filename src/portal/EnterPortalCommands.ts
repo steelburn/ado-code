@@ -12,7 +12,7 @@
  * only owns the prompts, the model picker and the notifications.
  */
 import * as vscode from 'vscode';
-import { updateSettingRespectingScope } from '../config/settings';
+import { persistSetting } from '../config/settings';
 import { EnterPortalError } from './EnterPortalClient';
 import {
   describeEnterPortalError,
@@ -43,13 +43,15 @@ export function portalBaseUrl(): string {
  *
  * Writes go to the scope that is not shadowed: if the key is already overridden
  * per workspace, a global write would be silently ignored by the running window.
+ * They go through `persistSetting`, so the provisioned API key lands in VS Code
+ * secret storage instead of in settings.json.
  */
 export function enterSettingsPort(): EnterSettingsPort {
   const cfg = () => vscode.workspace.getConfiguration('adoCode');
   return {
     read: (key, fallback) => vscode.workspace.getConfiguration('adoCode').get<string>(key, fallback),
     write: async (key, value) => {
-      await updateSettingRespectingScope(cfg(), key, value);
+      await persistSetting(cfg(), key, value);
     },
   };
 }

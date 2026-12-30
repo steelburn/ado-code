@@ -17,6 +17,7 @@ import { getSettings, getActiveOrg } from './config/settings';
 import { UserMemory } from './memory/UserMemory';
 import { logger } from './services/logger';
 import { lazyServices, ServiceFactories } from './shared/lazyServices';
+import { sharedSecrets } from './config/secretActivation';
 
 // ── C6 stubs (real implementations land in Tasks 9/10/11) ──────────
 // GitService + ChangelogService stubs REMOVED in Tasks 10/11 — real classes
@@ -91,7 +92,14 @@ export function createServiceFactories(
     agents: () => new AgentRegistry(),
     checkpoints: () => new CheckpointService(workspaceRoot),
     mcp: () => {
-      const mcp = new McpManager(context);
+      // MCP speaks `{ get, set, delete }`; the adapter it wraps is the one
+      // secret storage shared with the ADO PAT, the LLM key and remote auth.
+      const secrets = sharedSecrets(context);
+      const mcp = new McpManager({
+        get: async (key) => secrets.get(key),
+        set: async (key, value) => { await secrets.store(key, value); },
+        delete: async (key) => { await secrets.delete(key); },
+      });
       // Server→client requests (sampling, elicitation, roots) are answered by
       // the host; without handlers the client advertises no such capability.
       mcp.setHost(createMcpHostHandlers());

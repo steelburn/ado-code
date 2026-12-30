@@ -10,12 +10,15 @@
  * textContent-based DOM building).
  */
 
+import { isSafeLinkTarget } from '../shared/safeLink';
+
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /** Render markdown-ish text to HTML (simple conversion). */
@@ -28,7 +31,11 @@ export function renderMarkdown(text: string): string {
   html = html
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    // Quotes too: the link transform below puts the target inside href="…",
+    // so an unescaped quote ended the attribute and injected a handler.
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
   // Code blocks (``` ... ```)
   html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_m, lang, code) => {
@@ -53,7 +60,10 @@ export function renderMarkdown(text: string): string {
   html = html.replace(/(<li>.*<\/li>\n?)+/g, (match) => `<ul>${match}</ul>`);
 
   // Links
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, target: string) =>
+    // Only http/https/mailto survive; a rejected target keeps its label and
+    // the URL as escaped plain text, never an anchor (src/shared/safeLink.ts).
+    isSafeLinkTarget(target) ? `<a href="${target}">${label}</a>` : `${label} (${target})`);
 
   // Line breaks → paragraphs (double newline)
   html = html.replace(/\n\n+/g, '</p><p>');

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { DEFAULT_MAX_ITERATIONS } from '../shared/agenticLimits';
 import { DEFAULT_CHAT_DENSITY, normalizeDensity, type ChatDensity } from '../shared/chatDensity';
+import { SECRET_KEYS, SECRET_SETTING_KEYS, requireSecretCache, secretValue } from './secretStore';
 
 export type LlmProvider = 'openai' | 'anthropic';
 
@@ -89,18 +90,36 @@ function asArray<T>(value: T[]): T[] {
   return Array.isArray(value) ? value : [];
 }
 
+/**
+ * The organization list with each PAT pulled from VS Code's secret storage.
+ * `organizations` settings keep name/url/project only — the per-org PAT lives
+ * under `adoCode.orgPat.<name>` (see config/secretStore.ts), so a settings file
+ * that gets committed carries no credential. Migration clears any `pat` left in
+ * settings; it is deliberately not read here, so a stale value cannot shadow the
+ * real credential.
+ */
+function withOrgPats(
+  orgs: Array<{ name: string; url: string; project: string }>
+): Array<{ name: string; url: string; project: string; pat?: string }> {
+  return orgs.map(org => {
+    const pat = secretValue(SECRET_KEYS.orgPat(org?.name ?? ''));
+    const base = { name: org?.name ?? '', url: org?.url ?? '', project: org?.project ?? '' };
+    return pat ? { ...base, pat } : base;
+  });
+}
+
 export function getSettings(): AdoCodeSettings {
   const config = vscode.workspace.getConfiguration('adoCode');
   const llmProvider = config.get<LlmProvider>('llmProvider', 'openai');
   return {
-    organizations: asArray(config.get<Array<{ name: string; url: string; project: string; pat?: string }>>('organizations', [])),
+    organizations: withOrgPats(asArray(config.get<Array<{ name: string; url: string; project: string }>>('organizations', []))),
     adoOrganization: config.get<string>('adoOrganization', ''),
     adoProject: config.get<string>('adoProject', ''),
     adoServerUrl: config.get<string>('adoServerUrl', ''),
-    adoPat: config.get<string>('adoPat', ''),
+    adoPat: secretValue(SECRET_KEYS.adoPat),
     llmProvider,
     llmApiUrl: config.get<string>('llmApiUrl', 'https://api.openai.com/v1'),
-    llmApiKey: config.get<string>('llmApiKey', ''),
+    llmApiKey: secretValue(SECRET_KEYS.llmApiKey),
     llmModel: config.get<string>('llmModel', 'gpt-4o'),
     llmChoiceDetectionModel: config.get<string>('llm.choiceDetectionModel', ''),
     llmCapabilityOverrides: asArray(config.get<Array<{ model: string; vision?: boolean; tools?: boolean }>>('llm.capabilityOverrides', [])),
@@ -245,8 +264,78 @@ export async function updateSettingRespectingScope(
   key: string,
   value: any
 ): Promise<void> {
+  if (SECRET_SETTING_KEYS[key]) {
+    throw new Error(
+      `adoCode.${key} is a credential: secrets are stored in SecretStorage; use SecretCache (config/secretStore.ts) instead of writing the setting`
+    );
+  }
   const target = targetForSetting(cfg, key);
   await cfg.update(key, value, target);
+}
+
+/** An entry of the `adoCode.organizations` setting, including the legacy `pat`. */
+interface OrganizationEntry {
+  name: string;
+  url: string;
+  project: string;
+  pat?: string;
+}
+
+/**
+ * The write path every settings producer uses: the Configuration page
+ * (`saveConfig`), the Setup Wizard, the enter-portal sign-in and the commands.
+ *
+ * Credentials go to VS Code's secret storage — `adoPat`, `llmApiKey` and each
+ * `organizations[].pat` — and everything else is written as a setting at the
+ * scope that owns it. A blank credential is "unchanged", never "clear": the page
+ * cannot show a stored secret, so an empty field is the user saying nothing.
+ * (That rule used to live only in the wizard; it now holds for every writer.)
+ */
+export async function persistSetting(
+  cfg: vscode.WorkspaceConfiguration,
+  key: string,
+  value: unknown
+): Promise<void> {
+  const secretKey = SECRET_SETTING_KEYS[key];
+  if (secretKey) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (text === '') return;
+    await requireSecretCache().set(secretKey, text);
+    return;
+  }
+  if (key === 'organizations') {
+    await persistOrganizations(cfg, value);
+    return;
+  }
+  await updateSettingRespectingScope(cfg, key, value);
+}
+
+/**
+ * `organizations` keeps name/url/project in settings; each `pat` moves to
+ * `adoCode.orgPat.<name>`. Removing an organization deletes its secret as well
+ * — SecretStorage cannot be enumerated, so the deletion has to be driven from
+ * the one place that knows the organization is gone.
+ */
+async function persistOrganizations(cfg: vscode.WorkspaceConfiguration, value: unknown): Promise<void> {
+  const cache = requireSecretCache();
+  const incoming = asArray(value as OrganizationEntry[]).filter(
+    (org): org is OrganizationEntry => Boolean(org) && typeof org === 'object'
+  );
+  const previous = asArray(cfg.get<OrganizationEntry[]>('organizations', []));
+  const stripped: Array<{ name: string; url: string; project: string }> = [];
+  for (const org of incoming) {
+    const pat = typeof org.pat === 'string' ? org.pat.trim() : '';
+    if (pat) await cache.set(SECRET_KEYS.orgPat(org.name), pat);
+    stripped.push({ name: org.name, url: org.url, project: org.project });
+  }
+  const keep = new Set(stripped.map(org => org.name));
+  for (const org of previous) {
+    if (!org?.name || keep.has(org.name)) continue;
+    if (cache.get(SECRET_KEYS.orgPat(org.name))) {
+      await cache.delete(SECRET_KEYS.orgPat(org.name));
+    }
+  }
+  await updateSettingRespectingScope(cfg, 'organizations', stripped);
 }
 
 /**
