@@ -35,6 +35,7 @@ import {
   organizationList,
   persistSetting,
   readActiveOrgBinding,
+  resolveOrAddOrganization,
   resolveOrganizationCandidate,
   setActiveOrganization,
   setActiveProject,
@@ -3207,15 +3208,21 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       const orgs = organizationList(getSettings());
       if (wanted !== undefined) {
         // The wizard names an organization: by id when it came from the picker,
-        // by label for an older client. Either way it must resolve to an entry
-        // in `organizations` — re-running the wizard may not bind this workspace
-        // to an organization the list does not have.
-        const entry = orgs.length > 0 ? (findOrgById(orgs, wanted) ?? findOrgByLabelOrUrl(orgs, wanted)) : undefined;
-        if (entry) {
+        // by label for an older client — or a name the list does not carry yet,
+        // which is an ADD, not an error: the field's own copy invites it ("type
+        // a new one to add it"). It has to land in `organizations` BEFORE the
+        // binding, so the binding names an entry that exists.
+        const known = orgs.length > 0 ? (findOrgById(orgs, wanted) ?? findOrgByLabelOrUrl(orgs, wanted)) : undefined;
+        const resolved = known
+          ? { entry: known, added: false }
+          : (wanted ? await resolveOrAddOrganization(wanted, { project: wantedProject }) : null);
+        const orgId = resolved?.entry.id;
+        if (resolved && orgId) {
+          if (resolved.added) logger.info(`config: the wizard added organization "${wanted}" to the list`);
           // ONE object, ONE write: the org and the project that belongs to it.
-          await setActiveOrganization(this._context, entry.id, wantedProject ?? entry.project);
+          await setActiveOrganization(this._context, orgId, wantedProject ?? resolved.entry.project);
         } else if (wanted) {
-          failures.push(`"organizations": "${wanted}" is not one of the configured organizations — add it before binding this workspace to it`);
+          failures.push(`"organizations": "${wanted}" was not added — it does not resolve to an ADO organization url`);
         }
       } else if (wantedProject !== undefined) {
         const binding = readActiveOrgBinding(this._context);

@@ -529,6 +529,101 @@ export async function setActiveProject(
   await context.workspaceState.update(ACTIVE_ORG_BINDING_KEY, next);
   activeOrgEmitter.fire(orgId);
   return next;
+
+}
+
+/** Global-state flag: the legacy single-organization settings have been dealt with. */
+const LEGACY_ORG_ADOPTED_KEY = 'adoCode.legacyOrgAdopted';
+
+/**
+ * The entry an organization name or id refers to, added to `organizations` when
+ * the list does not carry it yet. `null` when the name resolves to no usable
+ * url (an invalid slug, a scheme-less server).
+ *
+ * Two writers can name an organization the list does not have, and both go
+ * through here: the legacy single-org settings (see
+ * `adoptLegacyOrganization`) and the setup wizard, whose field copy invites the
+ * user to "type a new one to add it".
+ *
+ * @param first put the new entry at the FRONT of the list — for an organization
+ *              that predates the entries already in there.
+ */
+export async function resolveOrAddOrganization(
+  wanted: string,
+  opts: { serverUrl?: string; project?: string; first?: boolean } = {},
+): Promise<{ entry: OrganizationEntry; added: boolean } | null> {
+  const name = (wanted ?? '').trim();
+  if (name === '') return null;
+  const cfg = vscode.workspace.getConfiguration('adoCode');
+  const raw = asArray(cfg.get<unknown[]>('organizations', []));
+  const { organizations } = normalizeOrganizations(raw, warnOrgOnce);
+  const known = findOrgById(organizations, name) ?? findOrgByLabelOrUrl(organizations, name);
+  if (known) return { entry: known, added: false };
+
+  const serverUrl = (opts.serverUrl ?? cfg.get<string>('adoServerUrl', '') ?? '').trim();
+  const legacy = resolveOrganizationUrl({ id: '', name, url: '' }, { legacy: true, serverUrl });
+  if (!legacy.url) {
+    logger.warn(`[settings] organization "${name}" resolves to no url — the list is left alone`);
+    return null;
+  }
+  const id = deriveOrgId({ name, url: legacy.url });
+  // Same organization, different label: it is already in the list.
+  const sameUrl = findOrgById(organizations, id);
+  if (sameUrl) return { entry: sameUrl, added: false };
+
+  const entry: OrganizationEntry = {
+    id,
+    name,
+    url: legacy.url,
+    project: (opts.project ?? '').trim(),
+  };
+  const existing = organizations.map(o => ({ id: o.id, name: o.name, url: o.url, project: o.project }));
+  await updateSettingRespectingScope(
+    cfg,
+    'organizations',
+    opts.first ? [entry, ...existing] : [...existing, entry],
+  );
+  return { entry, added: true };
+}
+
+/**
+ * Put the legacy single organization into the `organizations` list.
+ *
+ * `adoOrganization` (+ `adoServerUrl`, `adoProject`) predates the list and
+ * nothing ever moved it there: the array is written only by the Configuration
+ * page. So the moment a SECOND organization is added the array becomes
+ * non-empty, `resolveActiveOrg` stops looking at the legacy settings, and the
+ * original organization is gone — from the list, from the quick pick and from
+ * every ADO call — while its `adoOrganization` string still sits in the
+ * settings file. That is where it is recovered from.
+ *
+ * It is adopted ONCE, as a real entry carrying the id and the url it would have
+ * been given had it been added by hand. The flag records the decision, so an
+ * organization the user deletes afterwards does not come back on the next
+ * activation.
+ */
+export async function adoptLegacyOrganization(context: vscode.ExtensionContext): Promise<void> {
+  if (context.globalState.get<boolean>(LEGACY_ORG_ADOPTED_KEY)) return;
+  const cfg = vscode.workspace.getConfiguration('adoCode');
+  const name = (cfg.get<string>('adoOrganization', '') ?? '').trim();
+  if (name === '') {
+    await context.globalState.update(LEGACY_ORG_ADOPTED_KEY, true);
+    return;
+  }
+  try {
+    const adopted = await resolveOrAddOrganization(name, {
+      project: (cfg.get<string>('adoProject', '') ?? '').trim(),
+      first: true,
+    });
+    if (!adopted) return;
+    if (adopted.added) {
+      logger.info(`[settings] adopted the legacy organization "${name}" (${adopted.entry.id}) into the list`);
+    }
+  } catch (err) {
+    logger.warn(`[settings] could not adopt the legacy organization "${name}": ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
+  await context.globalState.update(LEGACY_ORG_ADOPTED_KEY, true);
 }
 
 /**
@@ -544,6 +639,9 @@ export async function setActiveProject(
  * never change under the user after this.
  */
 export async function migrateActiveOrgBinding(context: vscode.ExtensionContext): Promise<void> {
+  // First: the legacy single organization has to be IN the list before the ids,
+  // the secrets and the workspace binding are resolved against it.
+  await adoptLegacyOrganization(context);
   const settings = getSettings();
   const orgs = organizationList(settings);
 

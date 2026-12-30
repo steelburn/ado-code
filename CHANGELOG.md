@@ -122,6 +122,16 @@ All notable changes to ADO Code will be documented in this file.
   turn starts (`captureWorktreeSnapshot` in `src/services/review/turnDiff.ts`, each path stamped
   with its git blob id) and reviews that delta on top of the touched paths, so unrelated
   uncommitted work still stays out of the review.
+- **Adding a second organization no longer deletes the first one.** The organization list is the
+  only place an organization exists, but the pre-list single-org settings
+  (`adoCode.adoOrganization`, `adoServerUrl`, `adoProject`) were never moved into it — and the
+  setup wizard could not add one either, it answered a name the list did not have with "not one
+  of the configured organizations". So the first save that carried a second organization left the
+  original with no entry at all: gone from the list, the picker and every ADO call, while its
+  `adoOrganization` string stayed behind in `settings.json`. The legacy organization is now
+  adopted into the list once at activation (`adoptLegacyOrganization` in `src/config/settings.ts`),
+  read back from that leftover string, and a wizard save adds a new name to the list instead of
+  refusing it (`resolveOrAddOrganization`).
 
 ## [0.8.14] - 2026-12-16
 

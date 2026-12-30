@@ -3,7 +3,9 @@ import * as vscode from 'vscode';
 import {
   AdoCodeSettings,
   ActiveOrg,
+  adoptLegacyOrganization,
   foreignWorkItemMessage,
+  resolveOrAddOrganization,
   getActiveOrg,
   getSettings,
   onDidChangeActiveOrg,
@@ -33,7 +35,7 @@ function settingsWith(partial: Partial<AdoCodeSettings>): AdoCodeSettings {
   return { ...getSettings(), ...partial };
 }
 
-function ctxWithState(state: Record<string, unknown>): any {
+function ctxWithState(state: Record<string, unknown>, globals: Record<string, unknown> = {}): any {
   return {
     subscriptions: [],
     workspaceState: {
@@ -43,7 +45,14 @@ function ctxWithState(state: Record<string, unknown>): any {
         else state[key] = value;
       },
     },
-    globalState: { get: () => undefined, update: async () => undefined, keys: () => [] },
+    globalState: {
+      get: (key: string, dflt?: unknown) => (key in globals ? globals[key] : dflt),
+      update: async (key: string, value: unknown) => {
+        if (value === undefined) delete globals[key];
+        else globals[key] = value;
+      },
+      keys: () => Object.keys(globals),
+    },
   };
 }
 
@@ -463,5 +472,141 @@ suite('the wizard validates against the entry resolved url (finding 3/step 3)', 
       resetActiveSecretCache();
       await cfg.update('organizations', prevOrgs, vscode.ConfigurationTarget.Global);
     }
+  });
+});
+
+// The reported defect: the Configuration page writes the WHOLE organizations
+// array, so the first save carrying a second organization left the pre-list
+// single organization (adoCode.adoOrganization) with no entry at all — gone from
+// the list, the quick pick and every ADO call. It has to be adopted first.
+suite('legacy organization adoption', () => {
+  const cfg = () => vscode.workspace.getConfiguration('adoCode');
+  const LEGACY_KEYS = ['organizations', 'adoOrganization', 'adoServerUrl', 'adoProject'];
+
+  async function withLegacy(
+    legacy: { name?: string; serverUrl?: string; project?: string; organizations?: unknown },
+    fn: (globals: Record<string, unknown>) => Promise<void>,
+  ): Promise<void> {
+    const c = cfg();
+    const prev: Record<string, unknown> = {};
+    for (const key of LEGACY_KEYS) prev[key] = c.get(key);
+    try {
+      await c.update('adoOrganization', legacy.name || undefined, vscode.ConfigurationTarget.Global);
+      await c.update('adoServerUrl', legacy.serverUrl || undefined, vscode.ConfigurationTarget.Global);
+      await c.update('adoProject', legacy.project || undefined, vscode.ConfigurationTarget.Global);
+      await c.update('organizations', legacy.organizations, vscode.ConfigurationTarget.Global);
+      await fn({});
+    } finally {
+      for (const key of LEGACY_KEYS) {
+        await c.update(key, prev[key], vscode.ConfigurationTarget.Global);
+      }
+      resetOrgWarnings();
+    }
+  }
+
+  test('the legacy single organization is adopted as an entry of its own', async () => {
+    await withLegacy({ name: 'zencomputersystems' }, async globals => {
+      await adoptLegacyOrganization(ctxWithState({}, globals));
+      assert.deepStrictEqual(cfg().get<any[]>('organizations', []), [{
+        id: 'dev.azure.com/zencomputersystems',
+        name: 'zencomputersystems',
+        url: 'https://dev.azure.com/zencomputersystems',
+        project: '',
+      }]);
+    });
+  });
+
+  test('adding a second organization keeps the legacy one', async () => {
+    await withLegacy({
+      name: 'zencomputersystems',
+      organizations: [{
+        id: 'dev.azure.com/lhdn-jtm',
+        name: 'lhdn-jtm',
+        url: 'https://dev.azure.com/lhdn-jtm',
+        project: 'ePOS',
+      }],
+    }, async globals => {
+      await adoptLegacyOrganization(ctxWithState({}, globals));
+      const written = cfg().get<any[]>('organizations', []);
+      assert.deepStrictEqual(written.map(o => o.name), ['zencomputersystems', 'lhdn-jtm'],
+        'the original organization is restored, ahead of the one added later');
+      assert.deepStrictEqual(written.map(o => o.id), ['dev.azure.com/zencomputersystems', 'dev.azure.com/lhdn-jtm']);
+      assert.strictEqual(organizationList(getSettings()).length, 2, 'both organizations are usable');
+    });
+  });
+
+  test('an organization the list already carries is not duplicated', async () => {
+    await withLegacy({
+      name: 'zencomputersystems',
+      organizations: [{ name: 'Zen Computers', url: 'https://dev.azure.com/zencomputersystems', project: 'Core' }],
+    }, async globals => {
+      await adoptLegacyOrganization(ctxWithState({}, globals));
+      const written = cfg().get<any[]>('organizations', []);
+      assert.strictEqual(written.length, 1, 'same url under a different label — the entry is already there');
+      assert.strictEqual(written[0].name, 'Zen Computers');
+    });
+  });
+
+  test('an on-prem legacy server is the entry url', async () => {
+    await withLegacy(
+      { name: 'fabrikam', serverUrl: 'https://ado.fabrikam.example/tfs/DefaultCollection', project: 'Core' },
+      async globals => {
+        await adoptLegacyOrganization(ctxWithState({}, globals));
+        const written = cfg().get<any[]>('organizations', []);
+        assert.strictEqual(written[0].url, 'https://ado.fabrikam.example/tfs/DefaultCollection');
+        assert.strictEqual(written[0].id, 'ado.fabrikam.example/tfs/defaultcollection');
+        assert.strictEqual(written[0].project, 'Core');
+      },
+    );
+  });
+
+  test('the adoption is a decision, so an organization deleted later stays deleted', async () => {
+    await withLegacy({ name: 'zencomputersystems' }, async globals => {
+      const ctx = ctxWithState({}, globals);
+      await adoptLegacyOrganization(ctx);
+      assert.strictEqual(globals['adoCode.legacyOrgAdopted'], true, 'the decision is recorded');
+      await cfg().update('organizations', undefined, vscode.ConfigurationTarget.Global);
+      await adoptLegacyOrganization(ctx);
+      assert.deepStrictEqual(cfg().get<any[]>('organizations', []), [], 'no resurrection on the next activation');
+    });
+  });
+
+  test('the wizard adds a name the list does not carry yet, at the end', async () => {
+    await withLegacy({
+      organizations: [{ id: 'dev.azure.com/lhdn-jtm', name: 'lhdn-jtm', url: 'https://dev.azure.com/lhdn-jtm', project: 'ePOS' }],
+    }, async () => {
+      const added = await resolveOrAddOrganization('zencomputersystems');
+      assert.deepStrictEqual(added && added.added, true);
+      assert.strictEqual(added && added.entry.id, 'dev.azure.com/zencomputersystems');
+      assert.deepStrictEqual(cfg().get<any[]>('organizations', []).map(o => o.name), ['lhdn-jtm', 'zencomputersystems'],
+        'a wizard save appends — it does not reorder the list');
+    });
+  });
+
+  test('a name the list already holds is resolved, not added twice', async () => {
+    await withLegacy({
+      organizations: [{ id: 'dev.azure.com/lhdn-jtm', name: 'lhdn-jtm', url: 'https://dev.azure.com/lhdn-jtm', project: 'ePOS' }],
+    }, async () => {
+      const byLabel = await resolveOrAddOrganization('lhdn-jtm');
+      assert.deepStrictEqual([byLabel && byLabel.added, byLabel && byLabel.entry.id], [false, 'dev.azure.com/lhdn-jtm']);
+      const byId = await resolveOrAddOrganization('dev.azure.com/lhdn-jtm');
+      assert.deepStrictEqual([byId && byId.added, byId && byId.entry.name], [false, 'lhdn-jtm']);
+      assert.strictEqual(cfg().get<any[]>('organizations', []).length, 1);
+    });
+  });
+
+  test('a name that resolves to no url is refused instead of stored', async () => {
+    await withLegacy({}, async () => {
+      assert.strictEqual(await resolveOrAddOrganization('not a slug / with spaces'), null);
+      assert.strictEqual(cfg().get('organizations'), undefined, 'nothing is written');
+    });
+  });
+
+  test('nothing is written when there is no legacy organization', async () => {
+    await withLegacy({}, async globals => {
+      await adoptLegacyOrganization(ctxWithState({}, globals));
+      assert.strictEqual(cfg().get('organizations'), undefined);
+      assert.strictEqual(globals['adoCode.legacyOrgAdopted'], true);
+    });
   });
 });
