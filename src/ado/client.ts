@@ -902,7 +902,7 @@ export class AdoClient {
       return await fetch(url, { ...init, signal: controller.signal });
     } catch (err) {
       if (controller.signal.aborted) {
-        throw new Error(`ADO request timed out after ${Math.round(timeoutMs / 1000)}s`);
+        throw new Error(`ADO request timed out after ${Math.round(timeoutMs / 1000)}s`, { cause: err });
       }
       // A bare `fetch` failure is undici's opaque "fetch failed": the real
       // reason (DNS, TLS, refused, dropped socket) hides on `error.cause`, so

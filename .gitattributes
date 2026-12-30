@@ -1,0 +1,29 @@
+# Text files are stored with LF in the repository, whatever the platform that
+# committed them. `eol=lf` also makes a fresh checkout LF everywhere, so a
+# Windows contributor no longer commits CRLF by accident and no diff is
+# rewritten wholesale by an editor.
+#
+# Windows contributors: set `git config core.autocrlf input` (not `true`).
+# See CONTRIBUTING.md.
+* text=auto eol=lf
+
+# Batch files are not text as far as cmd.exe is concerned: it mis-parses LF-only
+# scripts, so these keep CRLF on checkout.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary — never converted, never merged line-wise.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.vsix binary
+*.zip binary
+
+# The committed webview bundle is build output (see CONTRIBUTING.md): keep it
+# out of language statistics and collapsed in review.
+webview-ui-dist/** linguist-generated=true

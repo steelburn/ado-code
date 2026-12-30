@@ -104,12 +104,9 @@ function highlightJS(code: string): string {
   // Template literals with expressions: `...${expr}...`
   const templateRegex = /`(?:[^`\\]|\\.|\$\{[^}]*\})*`/g;
   while ((match = templateRegex.exec(code)) !== null) {
-    // Highlight template expressions inside ${}
-    let result = match[0];
-    result = result.replace(/\$\{([^}]*)\}/g, (_e, expr: string) => {
-      const highlighted = highlightJS(expr);
-      return `\${${highlighted}}`;
-    });
+    // The whole literal — ${} included — is marked as one string token; the
+    // expression inside is intentionally not re-highlighted (a later
+    // markOccupied over the full range would cover it anyway).
     markOccupied(match.index, match.index + match[0].length, HLJS_STRING);
   }
 

@@ -166,7 +166,7 @@ export class GitService {
       });
       return stdout;
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : String(err));
+      throw new Error(err instanceof Error ? err.message : String(err), { cause: err });
     }
   }
 
@@ -178,7 +178,7 @@ export class GitService {
       });
       return stdout;
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : String(err));
+      throw new Error(err instanceof Error ? err.message : String(err), { cause: err });
     }
   }
 

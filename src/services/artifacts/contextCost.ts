@@ -195,7 +195,7 @@ function largestSkillFile(root: string): { relPath: string; bytes: number } | nu
 
   let best: { relPath: string; bytes: number } | null = null;
   for (const dir of candidates) {
-    let names: string[] = [];
+    let names: string[];
     try {
       names = fs.readdirSync(dir);
     } catch {
@@ -282,7 +282,7 @@ export function buildContextCostReport(
       const abs = path.join(root, rel);
       const size = safeSize(abs);
       bytes += size;
-      let mtime = 0;
+      let mtime: number;
       try {
         mtime = fs.statSync(abs).mtimeMs;
       } catch {

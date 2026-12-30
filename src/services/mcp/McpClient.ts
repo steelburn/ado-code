@@ -375,6 +375,7 @@ export class McpClient {
       } catch (authErr) {
         throw new Error(
           `MCP server "${this.config.name}": sign-in failed — ${(authErr as Error).message}`,
+          { cause: authErr },
         );
       }
       return await run();

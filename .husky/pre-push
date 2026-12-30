@@ -1,0 +1,4 @@
+# The lint ratchet: every rule's warning count is compared with
+# scripts/lint-baseline.json, so a push cannot quietly add warnings.
+# (`npm run lint` alone exits 0 whatever the warnings are.)
+node scripts/lint-ratchet.js

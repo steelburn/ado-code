@@ -151,7 +151,7 @@ export class EnterPortalClient {
    * API documents is used instead rather than failing the whole sign-in.
    */
   async signIn(email: string, password: string): Promise<EnterPortalSignInResult> {
-    let encrypted = false;
+    let encrypted: boolean;
     let body: Record<string, string> = { email, password };
     try {
       const pem = await this.loginKey();

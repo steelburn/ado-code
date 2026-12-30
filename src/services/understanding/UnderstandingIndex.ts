@@ -219,7 +219,7 @@ export class UnderstandingIndex {
   rebuild(): UnderstandingIndexData {
     const previous = this.readRaw();
     const entries: Record<string, UnderstandingIndexEntry> = {};
-    let files: string[] = [];
+    let files: string[];
     try {
       files = fs.readdirSync(this.dir);
     } catch {

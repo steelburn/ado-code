@@ -34,76 +34,7 @@
   ],
   "activationEvents": [
     "onWebviewPanel:adoCode.chatEditor",
-    "onWebviewPanel:adoCode.draftQueuePage",
-    "onView:adoCode.chat",
-    "onView:adoCode.workItems",
-    "onCommand:adoCode.chat.focus",
-    "onCommand:adoCode.refreshWorkItems",
-    "onCommand:adoCode.startTask",
-    "onCommand:adoCode.selectWorkItem",
-    "onCommand:adoCode.delegateToAgent",
-    "onCommand:adoCode.startTaskWithAgent",
-    "onCommand:adoCode.reviewTaskDetail",
-    "onCommand:adoCode.requestClarification",
-    "onCommand:adoCode.checkTaskReplies",
-    "onCommand:adoCode.openAgentProgress",
-    "onCommand:adoCode.changeWorkItemState",
-    "onCommand:adoCode.takeOwnership",
-    "onCommand:adoCode.reassignWorkItem",
-    "onCommand:adoCode.generateCommitMessage",
-    "onView:adoCode.status",
-    "onView:adoCode.worktrees",
-    "onCommand:adoCode.refreshStatus",
-    "onCommand:adoCode.showMemory",
-    "onCommand:adoCode.editMemory",
-    "onCommand:adoCode.clearMemory",
-    "onCommand:adoCode.showWorkspaceMemory",
-    "onCommand:adoCode.memoryExport",
-    "onCommand:adoCode.memoryImport",
-    "onCommand:adoCode.setMode",
-    "onCommand:adoCode.listCheckpoints",
-    "onCommand:adoCode.showTokenUsage",
-    "onCommand:adoCode.compactArtifacts",
-    "onCommand:adoCode.showContextCost",
-    "onCommand:adoCode.showRunOutcomes",
-    "onCommand:adoCode.mcpDisconnect",
-    "onCommand:adoCode.mcpReconnect",
-    "onCommand:adoCode.mcpViewDetails",
-    "onCommand:adoCode.mcpSignOut",
-    "onCommand:adoCode.agentViewDetail",
-    "onCommand:adoCode.memorySearch",
-    "onCommand:adoCode.workItemsFilter",
-    "onCommand:adoCode.workItemsSearch",
-    "onCommand:adoCode.workItemsClearFilters",
-    "onCommand:adoCode.worktreeShowChanges",
-    "onCommand:adoCode.worktreeOpenFileDiff",
-    "onCommand:adoCode.worktreeAcceptFile",
-    "onCommand:adoCode.worktreeRejectFile",
-    "onCommand:adoCode.worktreeAcceptAllChanges",
-    "onCommand:adoCode.worktreeRejectAllChanges",
-    "onCommand:adoCode.worktreeAcceptAllPick",
-    "onCommand:adoCode.worktreeRejectAllPick",
-    "onCommand:adoCode.generateTasks",
-    "onCommand:adoCode.sendSelectionToChat",
-    "onCommand:adoCode.sendFileToChat",
-    "onCommand:adoCode.rerunWizard",
-    "onCommand:adoCode.openSettings",
-    "onCommand:adoCode.showChangelog",
-    "onCommand:adoCode.showLog",
-    "onCommand:adoCode.showWorkItemDrafts",
-    "onCommand:adoCode.moveChatToEditor",
-    "onCommand:adoCode.moveChatToSidebar",
-    "onView:adoCode.todos",
-    "onCommand:adoCode.todos.refresh",
-    "onCommand:adoCode.todos.addItem",
-    "onCommand:adoCode.todos.setGoal",
-    "onCommand:adoCode.todos.clearGoal",
-    "onCommand:adoCode.todos.clear",
-    "onCommand:adoCode.todos.removeItem",
-    "onCommand:adoCode.todos.markPending",
-    "onCommand:adoCode.todos.markCompleted",
-    "onCommand:adoCode.todos.showArchive",
-    "onCommand:adoCode.todos.hideArchive"
+    "onWebviewPanel:adoCode.draftQueuePage"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -710,6 +641,380 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "adoCode.remote.toggle"
+        },
+        {
+          "command": "adoCode.remote.showQr",
+          "when": "adoCode.remoteActive"
+        },
+        {
+          "command": "adoCode.remote.copyUrl",
+          "when": "adoCode.remoteActive"
+        },
+        {
+          "command": "adoCode.remote.rotateToken",
+          "when": "adoCode.remoteActive"
+        },
+        {
+          "command": "adoCode.remote.tunnel.start",
+          "when": "adoCode.remoteActive"
+        },
+        {
+          "command": "adoCode.remote.stop",
+          "when": "adoCode.remoteActive"
+        },
+        {
+          "command": "adoCode.selectWorkItem",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.startTask",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.switchOrganization"
+        },
+        {
+          "command": "adoCode.refreshWorkItems"
+        },
+        {
+          "command": "adoCode.rerunWizard"
+        },
+        {
+          "command": "adoCode.openSettings"
+        },
+        {
+          "command": "adoCode.showChangelog"
+        },
+        {
+          "command": "adoCode.showLog"
+        },
+        {
+          "command": "adoCode.moveChatToEditor",
+          "when": "!adoCode.chatInEditor"
+        },
+        {
+          "command": "adoCode.showWorkItemDrafts"
+        },
+        {
+          "command": "adoCode.moveChatToSidebar",
+          "when": "adoCode.chatInEditor"
+        },
+        {
+          "command": "adoCode.chat.focus"
+        },
+        {
+          "command": "adoCode.delegateToAgent"
+        },
+        {
+          "command": "adoCode.startTaskWithAgent",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.reviewTaskDetail",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.showWorkItemDetail",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.requestClarification",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.checkTaskReplies",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.changeWorkItemState",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.takeOwnership",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.reassignWorkItem",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.unselectWorkItem",
+          "when": "adoCode.workItemSelected"
+        },
+        {
+          "command": "adoCode.deleteMemory",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.moveToWorkspaceMemory",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.moveToUserMemory",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.openAgentInTerminal",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.openAgentProgress"
+        },
+        {
+          "command": "adoCode.copyAgentName",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.openWorktreeInTerminal",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.worktreeOpenFileDiff",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.worktreeAcceptFile",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.worktreeRejectFile",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.worktreeAcceptAllChanges",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.worktreeRejectAllChanges",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.worktreeAcceptAllPick",
+          "when": "view == adoCode.worktrees && adoCode.worktrees.hasWorktrees"
+        },
+        {
+          "command": "adoCode.worktreeRejectAllPick",
+          "when": "view == adoCode.worktrees && adoCode.worktrees.hasWorktrees"
+        },
+        {
+          "command": "adoCode.openWorktreeInExplorer",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.removeWorktree",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.commitWorktree",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.cleanupWorktree",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.worktreeShowChanges",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.generateCommitMessage"
+        },
+        {
+          "command": "adoCode.refreshStatus",
+          "when": "view == adoCode.status"
+        },
+        {
+          "command": "adoCode.exportUnderstanding"
+        },
+        {
+          "command": "adoCode.refreshUnderstanding"
+        },
+        {
+          "command": "adoCode.refreshWorktrees",
+          "when": "view == adoCode.worktrees"
+        },
+        {
+          "command": "adoCode.worktreesRemoveAllCompleted",
+          "when": "view == adoCode.worktrees && adoCode.worktrees.hasWorktrees"
+        },
+        {
+          "command": "adoCode.addService"
+        },
+        {
+          "command": "adoCode.showAgentOutput",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.showMemory"
+        },
+        {
+          "command": "adoCode.editMemory"
+        },
+        {
+          "command": "adoCode.clearMemory"
+        },
+        {
+          "command": "adoCode.showWorkspaceMemory"
+        },
+        {
+          "command": "adoCode.openWorkspaceMemory",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.previewWorkspaceMemory",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.copyWorkspaceMemory",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.memoryExport"
+        },
+        {
+          "command": "adoCode.memoryImport"
+        },
+        {
+          "command": "adoCode.memorySearch"
+        },
+        {
+          "command": "adoCode.setMode"
+        },
+        {
+          "command": "adoCode.listCheckpoints"
+        },
+        {
+          "command": "adoCode.showTokenUsage"
+        },
+        {
+          "command": "adoCode.compactArtifacts"
+        },
+        {
+          "command": "adoCode.showRunOutcomes"
+        },
+        {
+          "command": "adoCode.showContextCost"
+        },
+        {
+          "command": "adoCode.cycleMode",
+          "when": "view == adoCode.status"
+        },
+        {
+          "command": "adoCode.mcpDisconnect",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.mcpReconnect",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.mcpViewDetails",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.mcpSignOut",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.runViewSummary",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.runOpenWorktree",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.runCopyId",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.agentViewDetail",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.workItemsFilter",
+          "when": "view == adoCode.workItems"
+        },
+        {
+          "command": "adoCode.workItemsSearch",
+          "when": "view == adoCode.workItems"
+        },
+        {
+          "command": "adoCode.workItemsClearFilters",
+          "when": "view == adoCode.workItems"
+        },
+        {
+          "command": "adoCode.workItemsToggleMode",
+          "when": "view == adoCode.workItems"
+        },
+        {
+          "command": "adoCode.generateTasks",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.sendSelectionToChat",
+          "when": "editorHasSelection"
+        },
+        {
+          "command": "adoCode.sendFileToChat",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.todos.setGoal",
+          "when": "view == adoCode.todos"
+        },
+        {
+          "command": "adoCode.todos.clearGoal",
+          "when": "view == adoCode.todos"
+        },
+        {
+          "command": "adoCode.todos.refresh",
+          "when": "view == adoCode.todos"
+        },
+        {
+          "command": "adoCode.todos.showArchive",
+          "when": "view == adoCode.todos && !adoCode.todos.archiveMode"
+        },
+        {
+          "command": "adoCode.todos.hideArchive",
+          "when": "view == adoCode.todos && adoCode.todos.archiveMode"
+        },
+        {
+          "command": "adoCode.todos.addItem",
+          "when": "view == adoCode.todos"
+        },
+        {
+          "command": "adoCode.todos.clear",
+          "when": "view == adoCode.todos"
+        },
+        {
+          "command": "adoCode.todos.removeItem",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.todos.markPending",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.todos.markCompleted",
+          "when": "false"
+        },
+        {
+          "command": "adoCode.enter.signIn"
+        },
+        {
+          "command": "adoCode.enter.showUsage"
+        },
+        {
+          "command": "adoCode.enter.regenerateKey"
+        },
+        {
+          "command": "adoCode.enter.signOut"
+        }
+      ],
       "editor/title": [
         {
           "command": "adoCode.moveChatToSidebar",
@@ -1158,6 +1463,23 @@
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "adoCode.workItems",
+        "contents": "ADO Code is not connected to Azure DevOps yet.\n[Run the Setup Wizard](command:adoCode.rerunWizard)",
+        "when": "!adoCode.adoConfigured"
+      },
+      {
+        "view": "adoCode.workItems",
+        "contents": "No work items to show for this organization and project.\n[Refresh Work Items](command:adoCode.refreshWorkItems)\n[Switch Organization](command:adoCode.switchOrganization)",
+        "when": "adoCode.adoConfigured"
+      },
+      {
+        "view": "adoCode.worktrees",
+        "contents": "No worktrees yet. Assign a work item to an agent to create one.\n[Refresh Worktrees](command:adoCode.refreshWorktrees)",
+        "when": "!adoCode.worktrees.hasWorktrees"
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -1848,9 +2170,11 @@
     "bundle": "node scripts/build.js",
     "watch:bundle": "node scripts/build.js --watch",
     "watch": "tsc -watch -p ./",
-    "lint": "eslint \"src/**/*.ts\"",
+    "lint": "eslint \"src/**/*.ts\" \"src/webview-ui/src/**/*.tsx\"",
+    "lint:ratchet": "node scripts/lint-ratchet.js",
     "check:version": "node scripts/check-version.js",
     "check:coverage-map": "node scripts/coverage-map.js",
+    "check:webview-bundle": "node scripts/check-webview-bundle.js",
     "build:webview": "cd src/webview-ui && npm install && npm run build",
     "build:all": "npm run compile && npm run bundle && npm run build:webview",
     "watch:webview": "cd src/webview-ui && npm run watch",
@@ -1865,6 +2189,9 @@
     "prepare": "husky"
   },
   "lint-staged": {
+    "*.{ts,tsx}": [
+      "eslint --quiet --no-warn-ignored"
+    ],
     "*.ts": [
       "node scripts/pre-commit.js"
     ]

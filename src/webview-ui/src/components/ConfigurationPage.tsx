@@ -84,7 +84,7 @@ export function ConfigurationPage({ onBack, onFetchModels, models, modelsLoading
     autoFetchedModels.current = true; // once per page open; manual Refresh afterwards
     onFetchModels?.(String(config.llmProvider ?? 'openai'), url, key);
     // Run once when settings finish loading; model-list updates arrive via props.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // No eslint-disable for exhaustive-deps: react-hooks is not installed.
   }, [loading]);
 
   const handleChange = useCallback((key: ConfigSettingKey, value: ConfigValue) => {

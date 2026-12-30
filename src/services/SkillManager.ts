@@ -229,7 +229,7 @@ export class SkillManager {
     logger.info(`SkillManager: executing skill "${skill.id}" with input length ${request.input.length}`);
 
     // Build the output from the skill's prompt template + input
-    let output = '';
+    let output: string;
 
     if (skill.prompt) {
       // Prompt-based skill: combine prompt template with user input

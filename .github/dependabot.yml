@@ -1,0 +1,47 @@
+version: 2
+
+# ADO Code has ZERO runtime dependencies: `dependencies` in package.json is
+# empty and the .vsix ships no node_modules. Everything Dependabot watches here
+# is dev-time — the TypeScript/esbuild/mocha toolchain of the extension host,
+# the webpack toolchain of the webview bundle, and the workflow actions. A
+# security alert in this repo is a build-machine problem, not something an
+# installed ADO Code executes on a user's machine.
+#
+# `open-pull-requests-limit` is per ecosystem, not global, so the numbers below
+# are chosen to keep the *total* near 5 open PRs instead of 5 per ecosystem.
+updates:
+  # Extension host toolchain: typescript, eslint, esbuild, mocha, the vitest-free
+  # test harness. Minor and patch bumps arrive as one grouped PR.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      root-minor-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  # Webview toolchain: react, webpack, dompurify and friends. A bump here is
+  # only half the change — `webview-ui-dist/` is committed, so the rebuilt
+  # bundle has to land in the same PR. CI's "webview bundle" job fails when the
+  # committed bundle no longer matches a rebuild (`npm run check:webview-bundle`).
+  - package-ecosystem: npm
+    directory: /src/webview-ui
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    groups:
+      webview-minor-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  # actions/checkout, actions/setup-node, the VS Code test downloader.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ['*']

@@ -1,0 +1,20 @@
+root = true
+
+# LF everywhere, on every platform. .gitattributes normalises the same thing at
+# the git level; this file is what an editor reads before it ever gets that far.
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Markdown uses two trailing spaces as a hard line break.
+[*.md]
+trim_trailing_whitespace = false
+
+# Generated build output — never hand-edited, so do not ask an editor to tidy it.
+[webview-ui-dist/**]
+insert_final_newline = unset
+trim_trailing_whitespace = unset

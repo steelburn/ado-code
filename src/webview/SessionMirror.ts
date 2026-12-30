@@ -167,7 +167,9 @@ export class SessionMirror {
     const liveFiles = new Set<string>();
     for (const session of sessions) {
       if (!session || typeof session.id !== 'string' || !Array.isArray(session.messages)) continue;
-      const { messages: _messages, ...meta } = session;
+      // The index carries metadata only — the transcript stays in its own file.
+      const meta: SessionMeta & { messages?: unknown } = { ...session };
+      delete meta.messages;
       metas.push(meta);
       const file = `${safeFileName(session.id)}.json`;
       liveFiles.add(file);
