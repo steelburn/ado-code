@@ -294,25 +294,28 @@ suite('H1 — credentials in SecretStorage', () => {
 
   suite('getSettings reads the cache', () => {
     test('adoPat and llmApiKey come from the cache, organization PATs with them', async () => {
+      // A per-org secret is keyed by the organization ID (findings 1+3): a label
+      // may be edited or may repeat, so it cannot be the keyring key.
+      const orgId = 'dev.azure.com/contoso';
       const storage = new FakeStorage({
         [SECRET_KEYS.adoPat]: 'cached-pat',
         [SECRET_KEYS.llmApiKey]: 'cached-key',
-        [SECRET_KEYS.orgPat('contoso')]: 'org-pat',
+        [SECRET_KEYS.orgPat(orgId)]: 'org-pat',
       });
       const cache = new SecretCache(storage);
-      await cache.hydrate(['contoso']);
+      await cache.hydrate([orgId]);
       setActiveSecretCache(cache);
       // The organization list itself still lives in settings — only its PAT
       // moved to the keyring — so the stub's configuration has to carry it.
       const adoConfig = vscode.workspace.getConfiguration('adoCode');
       await adoConfig.update('organizations', [
-        { name: 'contoso', url: 'https://dev.azure.com/contoso', project: 'Contoso' },
+        { id: orgId, name: 'contoso', url: 'https://dev.azure.com/contoso', project: 'Contoso' },
       ], vscode.ConfigurationTarget.Global);
       try {
         const settings = getSettings();
         assert.strictEqual(settings.adoPat, 'cached-pat');
         assert.strictEqual(settings.llmApiKey, 'cached-key');
-        const contoso = settings.organizations.find(o => o.name === 'contoso');
+        const contoso = settings.organizations.find(o => o.id === orgId);
         assert.ok(contoso, 'contoso missing from settings.organizations');
         assert.strictEqual(contoso.pat, 'org-pat');
       } finally {

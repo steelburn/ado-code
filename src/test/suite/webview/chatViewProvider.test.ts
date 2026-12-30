@@ -1575,6 +1575,7 @@ suite('ChatViewProvider · selectProject', () => {
     let treeItems: any[] | null = null;
     const context = makeSessionContext();
     await context.workspaceState.update('adoCode.activeProject', 'PreviousProject');
+    const prevProjectSetting = vscode.workspace.getConfiguration('adoCode').get<string>('adoProject', '');
     const services: any = {
       git: { workspaceRoot: '' },
       ado: {},
@@ -1599,8 +1600,21 @@ suite('ChatViewProvider · selectProject', () => {
 
     await handlers[0]({ type: 'selectProject', projectName: '' });
 
-    const activeProject = context.workspaceState.get('adoCode.activeProject');
-    assert.strictEqual(activeProject, undefined, 'activeProject cleared in workspaceState');
+    // The {orgId, project} pair binding replaced the two-key workspaceState
+    // writes (step 4). With no organizations array there is no pair to write, so
+    // the cleared project is carried by the setting alone.
+    assert.strictEqual(
+      context.workspaceState.get('adoCode.activeOrgBinding'),
+      undefined,
+      'no half-binding is written for the legacy single-org path',
+    );
+    assert.strictEqual(
+      vscode.workspace.getConfiguration('adoCode').get<string>('adoProject', ''),
+      '',
+      'the project setting is cleared',
+    );
+    await vscode.workspace.getConfiguration('adoCode')
+      .update('adoProject', prevProjectSetting, vscode.ConfigurationTarget.Global);
     const wiMsg = posted.find(m => m.type === 'workItems');
     assert.ok(wiMsg, 'workItems message posted');
     assert.deepStrictEqual(wiMsg.items, [], 'workItems posted as empty array');

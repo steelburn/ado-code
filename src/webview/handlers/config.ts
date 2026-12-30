@@ -5,7 +5,17 @@
  * assembles every module into one total map (see ./types.ts).
  */
 import * as vscode from 'vscode';
-import { getSettings, isUnregisteredSettingError, persistSetting, updateSettingRespectingScope } from '../../config/settings';
+import { logger } from '../../services/logger';
+import {
+  getActiveOrg,
+  getSettings,
+  isUnregisteredSettingError,
+  persistSetting,
+  readActiveOrgBinding,
+  setActiveOrganization,
+  setActiveProject,
+  updateSettingRespectingScope,
+} from '../../config/settings';
 import { parseSaveConfigPayload } from '../../shared/configSchema';
 import { defineHandlers, type HostContext } from './types';
 
@@ -73,18 +83,16 @@ export function configHandlers(host: HostContext) {
         }
         return;
       }
-      // Keep the workspaceState active-org/project bindings in sync for
-      // fields the page actually edited: getActiveOrg consults them FIRST,
-      // so a stale binding (or one left from a wizard save that stored '')
-      // would otherwise shadow the settings just written and ADO would
-      // keep resolving the old org/project. Non-empty wins; clearing the
-      // field clears the binding so the settings default applies.
+      // The organization binding is no longer DERIVED from the settings write.
+      // The page names an organization by id (`useOrganization` below), and the
+      // project travels in the same object, so editing one can never leave the
+      // other pointing at the previous organization. Only a project edit is
+      // carried over here, and only when it still belongs to the organization
+      // this workspace is bound to — `setActiveProject` ignores a stale one.
       const posted = message.config as Record<string, unknown>;
-      if (typeof posted.adoOrganization === 'string' && posted.adoOrganization !== prevSettings.adoOrganization) {
-        await host._context.workspaceState.update('adoCode.activeOrgName', posted.adoOrganization || undefined);
-      }
       if (typeof posted.adoProject === 'string' && posted.adoProject !== prevSettings.adoProject) {
-        await host._context.workspaceState.update('adoCode.activeProject', posted.adoProject || undefined);
+        const binding = readActiveOrgBinding(host._context);
+        if (binding) await setActiveProject(host._context, binding.orgId, posted.adoProject);
       }
       const sc = host._sanitizedConfig();
       host.postMessage({ type: 'config', config: sc });
@@ -191,6 +199,24 @@ export function configHandlers(host: HostContext) {
       }
       return;
     },
+    // One door for "make this organization the active one": the Configuration
+    // page, the chat header and the work-items view all send this, and the host
+    // writes the binding and fires the rebuild event in the same place.
+    useOrganization: async message => {
+      const binding = await setActiveOrganization(host._context, message.organizationId);
+      if (!binding) {
+        host.postMessage({
+          type: 'error',
+          message: 'That organization is no longer configured — reopen Configuration to refresh the list.',
+        });
+        return;
+      }
+      host.postMessage({ type: 'config', config: host._sanitizedConfig() });
+      const sc = host._sanitizedConfig();
+      if (sc.configured && sc.adoConfigured) await host.refreshWorkItems();
+      host.markDirty();
+      return;
+    },
     fetchModels: async message => {
       try {
         const models = await host.fetchModels(message);
@@ -201,12 +227,20 @@ export function configHandlers(host: HostContext) {
       return;
     },
     selectProject: async message => {
+      // The list this project came from belongs to ONE organization: a pick
+      // naming a different (stale) organization is ignored, never written.
+      const active = getActiveOrg(host._context, getSettings());
+      if (message.organizationId && active.id && message.organizationId !== active.id) {
+        logger.warn(
+          `[config] ignoring a project pick for organization "${message.organizationId}" — `
+          + `this workspace talks to "${active.id}"`,
+        );
+        host.postMessage({ type: 'config', config: host._sanitizedConfig() });
+        return;
+      }
       await updateSettingRespectingScope(vscode.workspace.getConfiguration('adoCode'), 'adoProject', message.projectName);
-      // Keep workspaceState in sync: getActiveOrg (used by
-      // refreshWorkItems) reads 'adoCode.activeProject' from
-      // workspaceState FIRST — after the org-switcher command has run,
-      // a stale stored value would silently override the setting.
-      await host._context.workspaceState.update('adoCode.activeProject', message.projectName || undefined);
+      // The workspace binding is written as the { orgId, project } PAIR.
+      if (active.id) await setActiveProject(host._context, active.id, message.projectName || '');
       host.postMessage({ type: 'config', config: host._sanitizedConfig() });
       // Re-check workspace binding after project switch
       const root = host.services.git.workspaceRoot;

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { AdoClient } from '../ado/client';
-import { getActiveOrg, getSettings } from '../config/settings';
+import { ActiveOrg, foreignWorkItemMessage, getActiveOrg, getSettings } from '../config/settings';
 import { getNonce } from './webviewHtml';
 import { promptAndSaveSvg } from './svgExport';
 
@@ -8,11 +8,30 @@ import { promptAndSaveSvg } from './svgExport';
  * Webview panel that shows full work item details in the main editor area.
  * Rendered as a read-only markdown document with nicely formatted sections.
  */
+/** The organization a work item detail panel belongs to. */
+export interface WorkItemDetailOrgRef {
+  orgId?: string;
+  orgName?: string;
+}
+
 export class WorkItemDetailPanel {
-  public static show(context: vscode.ExtensionContext, ado: AdoClient, workItemId: number): void {
+  /**
+   * Open the detail panel. `ref` names the organization the work item was
+   * read from — it is re-checked before rendering (a panel opened before an
+   * organization switch must not render, or write to, the new organization)
+   * and it is part of the tab title, because an "ADO-1234" tab is otherwise
+   * ambiguous the moment a second organization is configured.
+   */
+  public static show(
+    context: vscode.ExtensionContext,
+    ado: AdoClient,
+    workItemId: number,
+    ref?: WorkItemDetailOrgRef,
+  ): void {
+    const orgSuffix = ref?.orgName ? ` · ${ref.orgName}` : '';
     const panel = vscode.window.createWebviewPanel(
       'adoCode.workItemDetail',
-      `ADO-${workItemId}`,
+      `ADO-${workItemId}${orgSuffix}`,
       vscode.ViewColumn.One,
       {
         enableScripts: true,
@@ -30,19 +49,29 @@ export class WorkItemDetailPanel {
     panel.webview.html = WorkItemDetailPanel.loadingHtml(workItemId);
 
     // Fetch and render
-    WorkItemDetailPanel.fetchAndRender(context, ado, workItemId, panel);
+    WorkItemDetailPanel.fetchAndRender(context, ado, workItemId, panel, ref);
   }
 
   private static async fetchAndRender(
     context: vscode.ExtensionContext,
     ado: AdoClient,
     workItemId: number,
-    panel: vscode.WebviewPanel
+    panel: vscode.WebviewPanel,
+    ref?: WorkItemDetailOrgRef,
   ): Promise<void> {
     const settings = getSettings();
-    const active = getActiveOrg(context, settings);
+    const active: ActiveOrg = getActiveOrg(context, settings);
     if (!active.name || !active.project || !active.pat) {
-      panel.webview.html = WorkItemDetailPanel.errorHtml('Configure organization, project and PAT first.');
+      panel.webview.html = WorkItemDetailPanel.errorHtml(
+        active.error || 'Configure organization, project and PAT first.');
+      return;
+    }
+    // The panel was opened for ONE organization. If the workspace has moved
+    // on, say so instead of rendering (and acting on) another org's item.
+    const refusal = foreignWorkItemMessage(ref, active, workItemId);
+    if (refusal) {
+      panel.webview.html = WorkItemDetailPanel.errorHtml(
+        `Refused: ${refusal}`);
       return;
     }
 
@@ -147,10 +176,12 @@ export class WorkItemDetailPanel {
         mermaidScriptUri: mermaidScriptUri.toString(),
         sanitizeScriptUri: sanitizeScriptUri.toString(),
         cspSource: panel.webview.cspSource,
+        orgName: active.name || ref?.orgName || '',
       });
 
-      // Update tab title with type
-      panel.title = `${type} #${workItemId}`;
+      // Update tab title with type AND organization — two configured
+      // organizations are otherwise indistinguishable in the tab strip.
+      panel.title = active.name ? `${type} #${workItemId} · ${active.name}` : `${type} #${workItemId}`;
     } catch (err) {
       panel.webview.html = WorkItemDetailPanel.errorHtml(
         `Failed to load ADO-${workItemId}: ${err instanceof Error ? err.message : err}`
@@ -164,6 +195,7 @@ export class WorkItemDetailPanel {
     createdDate: string; changedDate: string; description: string;
     acceptanceCriteria: string; tags: string; commentsHtml: string; bugFieldsHtml: string;
     mermaidScriptUri: string; sanitizeScriptUri: string; cspSource: string;
+    orgName?: string;
   }): string {
     // Fresh per render: script-src below is nonce-only, and the three script
     // tags (DOMPurify bundle, the insert script, mermaid) all carry it.
@@ -183,7 +215,7 @@ export class WorkItemDetailPanel {
   <!-- Allow inline data: images (ADO attachment screenshots are inlined as
        data URLs by resolveImagesInHtml) plus plain https fallbacks, and mermaid script/styles. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: ${d.cspSource}; style-src 'unsafe-inline' ${d.cspSource}; script-src 'nonce-${nonce}' ${d.cspSource};">
-  <title>ADO-${d.workItemId}</title>
+  <title>ADO-${d.workItemId}${d.orgName ? ` · ${WorkItemDetailPanel.escapeHtml(d.orgName)}` : ''}</title>
   <style>
     body {
       font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
@@ -267,7 +299,7 @@ export class WorkItemDetailPanel {
 <body>
   <div class="header">
     <span class="type">${WorkItemDetailPanel.escapeHtml(d.type)}</span>
-    <span class="id">#${d.workItemId}</span>
+    <span class="id">#${d.workItemId}${d.orgName ? ` · ${WorkItemDetailPanel.escapeHtml(d.orgName)}` : ''}</span>
     <span class="state">${WorkItemDetailPanel.escapeHtml(d.state)}</span>
   </div>
   <h1>${WorkItemDetailPanel.escapeHtml(d.title)}</h1>

@@ -19,15 +19,24 @@ import type { AdoWorkItem } from '../ado/types';
 import { Services } from '../services';
 import { collectTurnDiff } from '../services/review/turnDiff';
 import {
-  getSettings,
+  ActiveOrg,
+  findOrgByLabelOrUrl,
+  findOrgById,
+  foreignWorkItemMessage,
   getActiveOrg,
+  getSettings,
   isUnregisteredSettingError,
   llmConfigFromSettings,
+  organizationList,
   persistSetting,
+  readActiveOrgBinding,
+  resolveOrganizationCandidate,
+  setActiveOrganization,
+  setActiveProject,
   STALE_SETTINGS_MANIFEST_HINT,
   updateSettingRespectingScope,
 } from '../config/settings';
-import { requireSecretCache } from '../config/secretStore';
+import { SECRET_KEYS, requireSecretCache, secretValue } from '../config/secretStore';
 import { LlmClient } from '../llm/client';
 import { LlmMessage, LlmProviderType, messageText } from '../llm/types';
 import { buildAgentPrompt, wrapMemoryContext, buildChildChecklist, parseDeliveryReport, ChildChecklistItem, extractDelegationSuggestion, formatDiscussionThread } from '../llm/prompts';
@@ -941,10 +950,28 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   /** C10: swap the services bundle after org switch / config change. */
   public setServices(services: Services): void {
     (this as any).services = services;
+    // The new bundle may be a different organization: the cached display name is
+    // the identity of the PAT behind it, so it cannot outlive the swap.
+    this.currentUserDisplayName = '';
     // H-5 fix: rebuild the executor too — it captured the OLD services closure.
     if (this.agentRunner) this.setAgentRunner(this.agentRunner);
     // The new bundle carries a fresh TodoStore — re-point it at the open chat.
     this.syncTodoSession();
+  }
+
+  /**
+   * The active organization changed (setActiveOrganization → onDidChangeActiveOrg).
+   *
+   * Everything read from the previous organization is stale: the display name of
+   * the user behind its PAT, and the open work item — a work item ID is
+   * per-organization, so the same number now names a different item. Chat
+   * sessions are the user's history and stay listed; their work item references
+   * keep the organization they were opened in (and are shown as such).
+   */
+  public onActiveOrganizationChanged(): void {
+    this.currentUserDisplayName = '';
+    this.activeWorkItem = undefined;
+    this.postConfig();
   }
 
   // ── Session to-do list ────────────────────────────────────────────
@@ -2121,6 +2148,34 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     return getActiveOrg(this._context, getSettings()).project;
   }
 
+  /** The organization this provider is talking to — resolved per access. */
+  private activeOrg(): ActiveOrg {
+    return getActiveOrg(this._context, getSettings());
+  }
+
+  /**
+   * The cross-organization guard.
+   *
+   * A work item id is per-organization, so a reference read from another
+   * organization must never be applied to whichever one is active. The attempt
+   * is refused — naming the work item and both organizations — and nothing is
+   * written. Returns true when the reference may proceed.
+   */
+  private guardWorkItemOrg(
+    workItemId: number,
+    ref?: { orgId?: string; orgName?: string },
+  ): boolean {
+    const active = this.activeOrg();
+    // Fall back to the reference the provider itself holds: the chat's active
+    // work item carries the organization it was pulled from.
+    const reference = ref ?? (this.activeWorkItem?.id === workItemId ? this.activeWorkItem : undefined);
+    const refusal = foreignWorkItemMessage(reference, active, workItemId);
+    if (!refusal) return true;
+    logger.warn(`[chat] refused cross-organization write: ${refusal}`);
+    void vscode.window.showWarningMessage(`ADO Code: refused — ${refusal}`);
+    return false;
+  }
+
   public async resolveWebviewView(
     webviewView: vscode.WebviewView,
     _context: vscode.WebviewViewResolveContext,
@@ -2864,19 +2919,32 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * verdict, so a bad PAT comes back as `{ ok: false, error }` instead of a red
    * banner somewhere else in the UI.
    */
-  public async validateAdo(message: { organization?: string; pat?: string }): Promise<{ ok: boolean; organization?: string; projectCount?: number; error?: string }> {
+  public async validateAdo(message: { organizationId?: string; organization?: string; pat?: string }): Promise<{ ok: boolean; organization?: string; organizationId?: string; url?: string; projectCount?: number; error?: string }> {
     const s = getSettings();
-    const active = getActiveOrg(this._context, s);
-    const organization = message.organization || active.name;
-    const pat = message.pat || active.pat;
+    // The wizard validates a CANDIDATE organization, so resolve it against the
+    // configured list (by id, else by the name in the field) and build the
+    // client from that entry's RESOLVED url: a per-org url, else the cloud url
+    // from its id. A two-argument client would build a cloud url from whatever
+    // was typed and send an on-prem entry's PAT to the public cloud.
+    const target = resolveOrganizationCandidate(this._context, s, message);
+    const organization = target.name;
+    const pat = (message.pat || target.pat).trim();
+    if (target.error || !target.url) {
+      return {
+        ok: false,
+        organization,
+        organizationId: target.id,
+        error: target.error || 'No organization url could be resolved.',
+      };
+    }
     if (!organization || !pat) {
-      return { ok: false, error: 'Organization and Personal Access Token are both required.' };
+      return { ok: false, organization, organizationId: target.id, url: target.url, error: 'Organization and Personal Access Token are both required.' };
     }
     try {
-      const projects = await new AdoClient(organization, pat).getProjects();
-      return { ok: true, organization, projectCount: projects.length };
+      const projects = await new AdoClient(target.id || organization, pat, target.url).getProjects();
+      return { ok: true, organization, organizationId: target.id, url: target.url, projectCount: projects.length };
     } catch (err) {
-      return { ok: false, organization, error: err instanceof Error ? err.message : String(err) };
+      return { ok: false, organization, organizationId: target.id, url: target.url, error: err instanceof Error ? err.message : String(err) };
     }
   }
 
@@ -2887,14 +2955,17 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * unsaved credentials, fetch with a temporary client built from those;
    * otherwise fall back to the configured client.
    */
-  public async fetchProjects(message: { organization?: string; pat?: string }) {
-    if (message.organization && message.pat) {
-      const temp = new AdoClient(message.organization, message.pat);
+  public async fetchProjects(message: { organizationId?: string; organization?: string; pat?: string }) {
+    if ((message.organization || message.organizationId) && message.pat) {
+      const s = getSettings();
+      const target = resolveOrganizationCandidate(this._context, s, message);
+      if (target.error || !target.url) return [];
+      const temp = new AdoClient(target.id || target.name, message.pat, target.url);
       return temp.getProjects();
     }
     const s = getSettings();
     const active = getActiveOrg(this._context, s);
-    if (!active.name || !active.pat) {
+    if (!active.url || !active.pat || active.error) {
       return [];
     }
     return this.services.ado.getProjects();
@@ -2963,6 +3034,24 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const active = getActiveOrg(this._context, s);
     return {
       adoOrganization: active.name,
+      // The organization the extension is actually talking to, with the identity
+      // the webview switches by. `adoOrganization` is the label shown to the
+      // user; `adoOrganizationId` is what a switch names.
+      adoOrganizationId: active.id,
+      adoOrganizationUrl: active.url,
+      adoOrganizationHost: active.host,
+      adoOrganizationBoundGone: active.boundGone,
+      adoOrganizationError: active.error ?? '',
+      adoOrganizations: organizationList(s).map(o => ({
+        // A PAT of its own (H1 stores it per org id) — the switcher says so,
+        // because a cloud entry without one falls back to the global PAT and an
+        // on-prem one cannot be used at all.
+        hasPat: !!secretValue(SECRET_KEYS.orgPat(o.id)),
+        id: o.id,
+        name: o.name || o.id,
+        project: o.project,
+        host: o.url ? (o.url.replace(/^https?:\/\//, '').split('/')[0] || '') : '',
+      })),
       adoProject: active.project,
       llmProvider: s.llmProvider,
       llmApiUrl: s.llmApiUrl,
@@ -3107,20 +3196,33 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     // abort the save either — it would skip the config republish below and
     // leave the wizard latched on "Saving…".
     try {
-      if (payload.adoOrganization !== undefined) {
-        const org = payload.adoOrganization as string;
-        await this._context.workspaceState.update('adoCode.activeOrgName', org || undefined);
+      const wanted = typeof payload.adoOrganization === 'string' ? payload.adoOrganization.trim() : undefined;
+      const wantedProject = typeof payload.adoProject === 'string' ? payload.adoProject : undefined;
+      const orgs = organizationList(getSettings());
+      if (wanted !== undefined) {
+        // The wizard names an organization: by id when it came from the picker,
+        // by label for an older client. Either way it must resolve to an entry
+        // in `organizations` — re-running the wizard may not bind this workspace
+        // to an organization the list does not have.
+        const entry = orgs.length > 0 ? (findOrgById(orgs, wanted) ?? findOrgByLabelOrUrl(orgs, wanted)) : undefined;
+        if (entry) {
+          // ONE object, ONE write: the org and the project that belongs to it.
+          await setActiveOrganization(this._context, entry.id, wantedProject ?? entry.project);
+        } else if (wanted) {
+          failures.push(`"organizations": "${wanted}" is not one of the configured organizations — add it before binding this workspace to it`);
+        }
+      } else if (wantedProject !== undefined) {
+        const binding = readActiveOrgBinding(this._context);
+        if (binding) await setActiveProject(this._context, binding.orgId, wantedProject);
       }
-      if (payload.adoProject !== undefined) {
-        const proj = payload.adoProject as string;
-        await this._context.workspaceState.update('adoCode.activeProject', proj || undefined);
+      if (wantedProject !== undefined) {
         // Re-check workspace binding after config save
         const root = this.services.git.workspaceRoot;
         if (root) this.checkProjectBinding(root);
       }
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      failures.push('"activeOrgName/activeProject": ' + reason);
+      failures.push('"activeOrgBinding": ' + reason);
       logger.error('config: could not persist the active org/project binding', reason);
     }
     // The wizard is the one surface with no output channel of its own — say on
@@ -3144,6 +3246,19 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   async refreshWorkItems(): Promise<void> {
     // C10 fix: resolve the ACTIVE org from workspaceState (getActiveOrg), not raw settings.
     const active = getActiveOrg(this._context, getSettings());
+    if (active.error) {
+      // The organization cannot be used — its binding is gone, its url is not
+      // usable, or it has no PAT for its host. Say so instead of issuing a
+      // request that can only fail (or reach the wrong server).
+      this.postMessage({ type: 'workItems', items: [] });
+      this.onItemsFetched?.([], '');
+      if (active.boundGone) {
+        this.postMessage({ type: 'error', message: `ADO Code: ${active.error}` });
+      } else {
+        vscode.window.showWarningMessage('ADO Code: configure organization, project and PAT first.');
+      }
+      return;
+    }
     if (!active.name || !active.pat || !active.project) {
       if (!active.project && active.name && active.pat) {
         this.postMessage({ type: 'workItems', items: [] });
@@ -3180,6 +3295,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         parentId: parentIdOf(i.fields as Record<string, unknown>),
         // Hierarchy-expanded items (parents/children of the base set) are context.
         isContext: !baseIds.has(i.id),
+        // The organization this item came from: a work item ID is per-org, so
+        // the tree node and every write derived from it carry the identity.
+        orgId: active.id,
+        orgName: active.name,
       }));
       // To webview (chat / task list)
       this.postMessage({ type: 'workItems', items: summaries });
@@ -3724,6 +3843,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     // Set active work item with full detail
     this.activeWorkItem = {
       id: detail.id,
+      orgId: this.activeOrg().id,
+      orgName: this.activeOrg().name,
       // Same title decision point as the branch above (bug #26935): never
       // `undefined` in the task panel when System.Title is missing.
       title: resolveWorkItemTitle(detail.fields, workItemId),
@@ -3876,6 +3997,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         description: detail.fields['System.Description'] || '',
         acceptanceCriteria: detail.fields['Microsoft.VSTS.Common.AcceptanceCriteria'] || '',
         tags: detail.fields['System.Tags'] || '',
+        orgId: this.activeOrg().id,
+        orgName: this.activeOrg().name,
         comments: comments.map(c => ({ author: c.createdBy.displayName, text: c.text, date: c.createdDate })),
       };
       this.cacheActiveWorkItem(detail.fields['System.ChangedDate']);
@@ -3946,6 +4069,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         description: detail.fields['System.Description'] || '',
         acceptanceCriteria: detail.fields['Microsoft.VSTS.Common.AcceptanceCriteria'] || '',
         tags: detail.fields['System.Tags'] || '',
+        orgId: this.activeOrg().id,
+        orgName: this.activeOrg().name,
         comments: comments.map(c => ({ author: c.createdBy.displayName, text: c.text, date: c.createdDate })),
       };
       this.cacheActiveWorkItem(detail.fields['System.ChangedDate']);
@@ -4437,6 +4562,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       name: 'New Session',
       createdAt: new Date().toISOString(),
       messages: [],
+      orgId: this.activeOrg().id,
       project: this.activeProject() || undefined,
     };
     const sessions = this.getSessions();
@@ -4473,6 +4599,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       name: (firstMessage || 'New Session').slice(0, 60),
       createdAt: new Date().toISOString(),
       messages: [],
+      orgId: this.activeOrg().id,
       project: this.activeProject() || undefined,
     };
     sessions.push(session);
@@ -6188,7 +6315,14 @@ First analyze the user story and explain your breakdown reasoning, then output t
   }
 
   /** Update a work item's state; on Done/Closed, run the changelog completion hook. */
-  async updateWorkItemState(workItemId: number, newState: string): Promise<void> {
+  async updateWorkItemState(
+    workItemId: number,
+    newState: string,
+    ref?: { orgId?: string; orgName?: string },
+  ): Promise<void> {
+    // Cross-organization guard FIRST: no state change, no comment, no changelog
+    // for a work item that belongs to another organization.
+    if (!this.guardWorkItemOrg(workItemId, ref)) return;
     const settings = getSettings();
     const project = this.activeProject(); // H-4: active org project, not stale settings
 
@@ -6216,15 +6350,19 @@ First analyze the user story and explain your breakdown reasoning, then output t
       this.services.git.getShortCommitHash().catch(() => null),
       this.services.ado.getWorkItemDetail(project, workItemId).catch(() => null),
     ]);
-    // Percent-encode org + project so markdown links survive project names
+    // Percent-encode the project so markdown links survive project names
     // with spaces (ADO's renderer truncates a link destination at the first
     // unencoded space, spilling the rest of the line as literal text).
+    const activeUrl = (this.activeOrg().url || '').replace(/\/+$/, '');
     const entry = buildCompletionEntry({
       workItemId,
       closedItemTitle: closedItem?.fields['System.Title'],
       state: newState,
       date: new Date().toISOString().slice(0, 10), // YYYY-MM-DD
-      workItemUrl: `https://dev.azure.com/${encodeURIComponent(settings.adoOrganization)}/${encodeURIComponent(project)}/_workitems/edit/${workItemId}`,
+      // The link is built from the ACTIVE organization's resolved base url —
+      // an on-prem or per-org url gets a link that resolves for the reader, and
+      // the org leg is the resolved org, never a label interpolated by hand.
+      workItemUrl: `${activeUrl}/${encodeURIComponent(project)}/_workitems/edit/${workItemId}`,
       branch,
       commitHash,
     });
@@ -6253,7 +6391,8 @@ First analyze the user story and explain your breakdown reasoning, then output t
     }
 
     this.postMessage({ type: 'changelogUpdated', filePath: 'CHANGELOG.md' });
-    vscode.window.showInformationMessage(`ADO Code: ADO-${workItemId} completed — changelog updated.`);
+      vscode.window.showInformationMessage(
+        `ADO Code: ADO-${workItemId} on ${this.activeOrg().name || 'the active organization'} completed — changelog updated.`);
   }
 
   /** Q5: push current branch and offer to create a PR (gh CLI). */

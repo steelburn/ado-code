@@ -5,6 +5,8 @@ interface Props {
   config: {
     adoOrganization: string;
     adoProject: string;
+    /** Configured organizations — the wizard picks one of them (or adds another). */
+    adoOrganizations?: Array<{ id: string; name: string; project: string; host: string; hasPat?: boolean }>;
     llmProvider: string;
     llmApiUrl: string;
     llmModel: string;
@@ -118,6 +120,16 @@ export function WelcomeScreen({ config, onSave, onValidateAdo, adoValidating, ad
     dirty.current = true;
     setForm(prev => ({ ...prev, [field]: value }));
   };
+
+  // The host actually contacted while validating: the picked entry's own host,
+  // or dev.azure.com for a cloud organization. It used to be the literal
+  // "dev.azure.com" for everyone, which is wrong for an on-prem entry.
+  const wizardOrgHost = (() => {
+    const wanted = form.adoOrganization.trim().toLowerCase();
+    const match = (config.adoOrganizations ?? []).find(
+      o => o.name.trim().toLowerCase() === wanted || o.id.toLowerCase() === wanted);
+    return match?.host || 'dev.azure.com';
+  })();
 
   // Live check: are all ADO creds present on the form right now?
   // A stored PAT counts: the field is blank only because the host never echoes
@@ -377,10 +389,21 @@ export function WelcomeScreen({ config, onSave, onValidateAdo, adoValidating, ad
               <label className="form-label">Organization</label>
               <input
                 className="form-input"
+                list="welcome-ado-organizations"
                 value={form.adoOrganization}
                 onChange={e => update('adoOrganization', e.target.value)}
-                placeholder="mycompany"
+                placeholder="Pick a configured organization, or add another"
               />
+              <datalist id="welcome-ado-organizations">
+                {(config.adoOrganizations ?? []).map(o => (
+                  <option key={o.id} value={o.name} label={`${o.host}${o.project ? ` · ${o.project}` : ''}`} />
+                ))}
+              </datalist>
+              <div className="form-hint">
+                {(config.adoOrganizations ?? []).length > 0
+                  ? 'Pick one of the configured organizations, or type a new one to add it. The workspace is only ever bound to an organization that exists in the list.'
+                  : 'No organizations configured yet — type one to add it.'}
+              </div>
             </div>
 
             <div className="form-group">
@@ -403,7 +426,7 @@ export function WelcomeScreen({ config, onSave, onValidateAdo, adoValidating, ad
                 org + PAT pair actually works against dev.azure.com. */}
             <div className={'welcome-ado-validation' + (adoValidating ? ' is-checking' : adoValidation ? (adoValidation.ok ? ' is-ok' : ' is-error') : '')}>
               {adoValidating ? (
-                <span>Checking dev.azure.com/{form.adoOrganization}…</span>
+                <span>Checking {wizardOrgHost}/{form.adoOrganization}…</span>
               ) : adoValidation ? (
                 adoValidation.ok ? (
                   <span>

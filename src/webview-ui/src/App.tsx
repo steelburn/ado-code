@@ -18,6 +18,7 @@ import {
   readChatVerbosity,
 } from '../../shared/chatVerbosity';
 import { ProjectSwitcher } from './components/ProjectSwitcher';
+import { OrgSwitcher } from './components/OrgSwitcher';
 import { AgentOutputPanel } from './components/AgentOutputPanel';
 import { ConsentCard, ConsentRequest } from './components/ConsentCard';
 import { ConfirmationCard, ConfirmationRequest } from './components/ConfirmationCard';
@@ -33,6 +34,10 @@ import './styles/markdown.css';
 
 interface SanitizedConfig {
   adoOrganization: string;
+  /** Id of the organization the extension is really talking to. */
+  adoOrganizationId?: string;
+  /** Configured organizations, for the header switcher. */
+  adoOrganizations?: Array<{ id: string; name: string; project: string; host: string; hasPat?: boolean }>;
   adoProject: string;
   llmProvider: string;
   llmApiUrl: string;
@@ -1538,6 +1543,12 @@ function App() {
           onRename={handleRenameSession}
           onDelete={handleDeleteSession}
           onDeleteAll={handleDeleteAllSessions}
+        />
+        <OrgSwitcher
+          orgs={config.adoOrganizations ?? []}
+          currentId={config.adoOrganizationId ?? ''}
+          currentName={config.adoOrganization}
+          onSwitch={orgId => vscode.postMessage({ type: 'useOrganization', organizationId: orgId })}
         />
         <ProjectSwitcher
           projects={projects}

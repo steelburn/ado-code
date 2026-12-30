@@ -15,7 +15,13 @@ import { TodoTreeProvider} from './webview/TodoTreeProvider';
 import { WorkItemsTreeProvider} from './ado/WorkItemsTreeProvider';
 import { createServices, Services } from './services';
 
-import { getSettings, getActiveOrg, llmConfigFromSettings} from './config/settings';
+import {
+  getSettings,
+  getActiveOrg,
+  llmConfigFromSettings,
+  migrateActiveOrgBinding,
+  onDidChangeActiveOrg,
+} from './config/settings';
 import { LlmClient } from './llm/client';
 
 import { WorkItemStatesCache } from './ado/WorkItemStatesCache';
@@ -73,6 +79,13 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // Credentials first: hydrate the secret store, then migrate legacy settings.
   const { cache: secretCache, adapter: secretAdapter } = await activateSecretStore(context);
+
+  // Organization identity, once per activation: give every entry an id and write
+  // it back, re-key the per-org PATs from label to id, and turn the pre-id
+  // workspace binding into the { orgId, project } pair. A binding that names an
+  // organization the list no longer has is kept as-is so the user is TOLD it is
+  // gone rather than silently re-pointed.
+  await migrateActiveOrgBinding(context);
 
   const extensionVersion = context.extension.packageJSON.version as string;
   beginChangelogAnnouncement(context, extensionVersion);
@@ -440,6 +453,9 @@ export async function activate(context: vscode.ExtensionContext) {
   // Keep services in sync with settings / workspace changes
   const rebuildServices = (): void => {
     services = createServices(context);
+    // Per-org read caches: a rebuilt bundle has a different organization behind
+    // it, so nothing keyed on the old one may survive.
+    statesCache.clearAll();
     // Re-wire the understanding summarizer for the new services bundle.
     wireUnderstanding(services);
     chatProvider.setServices(services);
@@ -455,6 +471,18 @@ export async function activate(context: vscode.ExtensionContext) {
   // Settings and credentials both change the service bundle; the watchers live
   // in src/config/configSync.ts.
   watchConfigChanges({ context, secretCache, chatProvider, statusProvider, rebuildServices });
+
+  // The active organization decides which ADO server the whole extension talks
+  // to. `setActiveOrganization()` writes the workspace binding FIRST and fires
+  // this event AFTER it, so the rebuild can never observe the previous
+  // organization — the reason workspaceState having no change event (which is
+  // what settings listeners were standing in for) is no longer a problem.
+  context.subscriptions.push(
+    onDidChangeActiveOrg(() => {
+      rebuildServices();
+      chatProvider?.onActiveOrganizationChanged();
+    }),
+  );
 
   logger.info(`startup(activation): services ${servicesMs.toFixed(1)}ms, ready in ${(performance.now() - activationT0).toFixed(1)}ms`);
 }

@@ -338,23 +338,28 @@ export class WorkItemNode extends vscode.TreeItem {
         : vscode.TreeItemCollapsibleState.None
     );
 
+    // Which organization this row came from — a work item id is per-organization,
+    // and two configured organizations are otherwise indistinguishable here.
+    const orgTag = workItem.orgName ? ` · ${workItem.orgName}` : '';
+    const orgTooltip = workItem.orgName ? `\nOrganization: ${workItem.orgName}` : '';
+
     if (agentRun) {
       // Show agent status in description
-      this.description = `#${workItem.id} 🤖 ${agentRun.agent}`;
-      this.tooltip = `#${workItem.id} · ${workItem.title}\n${workItem.workItemType} - ${workItem.state}\nAgent: ${agentRun.agent} (${agentRun.status})`;
+      this.description = `#${workItem.id} 🤖 ${agentRun.agent}${orgTag}`;
+      this.tooltip = `#${workItem.id} · ${workItem.title}\n${workItem.workItemType} - ${workItem.state}\nAgent: ${agentRun.agent} (${agentRun.status})${orgTooltip}`;
       this.iconPath = new vscode.ThemeIcon('loading~spin');
     } else if (isSelected) {
       // Selected item: highlighted icon + badge
-      this.description = `#${workItem.id} ◀ active`;
-      this.tooltip = `#${workItem.id} · ${workItem.title}\n${workItem.workItemType} - ${workItem.state}\nSelected for chat context`;
+      this.description = `#${workItem.id} ◀ active${orgTag}`;
+      this.tooltip = `#${workItem.id} · ${workItem.title}\n${workItem.workItemType} - ${workItem.state}\nSelected for chat context${orgTooltip}`;
       this.iconPath = new vscode.ThemeIcon('check-all', new vscode.ThemeColor('charts.green'));
     } else {
       // Assignment cue: blue person = yours, orange person = someone else's,
       // grey empty circle = unassigned (hover the item for the assignee).
       // The work item type moves into the description so it isn't lost.
       const cue = ASSIGNMENT_ICONS[assignment];
-      this.description = `#${workItem.id} · ${workItem.workItemType}${isContext ? ' · context' : ''}`;
-      this.tooltip = `#${workItem.id} · ${workItem.title}\n${workItem.workItemType} - ${workItem.state}\n${assignmentLabel(assignment, workItem.assignedTo)}${isContext ? '\nContext item — not in the base list; pulled in for hierarchy' : ''}`;
+      this.description = `#${workItem.id} · ${workItem.workItemType}${isContext ? ' · context' : ''}${orgTag}`;
+      this.tooltip = `#${workItem.id} · ${workItem.title}\n${workItem.workItemType} - ${workItem.state}\n${assignmentLabel(assignment, workItem.assignedTo)}${isContext ? '\nContext item — not in the base list; pulled in for hierarchy' : ''}${orgTooltip}`;
       this.iconPath = new vscode.ThemeIcon(cue.icon, cue.color);
     }
 
@@ -365,6 +370,9 @@ export class WorkItemNode extends vscode.TreeItem {
     // The contextValue differs per ITEM (workItemNode vs unassignedWorkItemNode)
     // so context menus can be gated per item regardless of the active view mode.
     this.contextValue = contextValue;
+    // The organization the item was read from: the cross-org write guard needs it.
+    this.orgId = workItem.orgId ?? '';
+    this.orgName = workItem.orgName ?? '';
     this.workItemId = workItem.id;
     this.workItemTitle = workItem.title;
     // Exposed for context-menu commands (e.g. changeWorkItemState needs the
@@ -378,6 +386,10 @@ export class WorkItemNode extends vscode.TreeItem {
   public readonly workItemTitle: string;
   public readonly workItemType: string;
   public readonly state: string;
+  /** Organization the item was read from ('' when unknown / legacy). */
+  public readonly orgId: string;
+  /** Display label of that organization — shown on the row. */
+  public readonly orgName: string;
 }
 
 /**

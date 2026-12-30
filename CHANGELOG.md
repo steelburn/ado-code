@@ -5,6 +5,25 @@ All notable changes to ADO Code will be documented in this file.
 ## [Unreleased]
 
 ### Security
+- **An organization is an identity, not a label — no request or write can reach the wrong one.**
+  The active organization is now an id, not the `organizations` entry’s display label: an entry
+  carries `id` (derived once from its url’s host + path, else the lowercased name, and written
+  back), the workspace binding is one object (`adoCode.activeOrgBinding = { orgId, project }`),
+  duplicate labels are allowed while duplicate ids are deduped on read, and a binding naming an
+  entry that is no longer configured reports that the bound organization is no longer configured
+  and resolves no url, instead of 404ing against one built from the dead label
+  (`src/config/orgIdentity.ts`). A url is never built from a label: an entry’s own `url` must be
+  an absolute http(s) URL, a cloud url comes from the id, `profileBaseUrl` follows the same
+  resolution, and the global `adoCode.adoServerUrl` no longer applies to array entries. The global
+  PAT pairs only with the host it was entered for — an entry with its own url and no PAT of its
+  own reports the missing PAT instead of sending the global token to another server. Organization
+  and project resolve as one pair (writing the org resets the project to the new org’s default; a
+  `selectProject` for a stale org is refused), `setActiveOrganization` writes the binding before
+  firing `onDidChangeActiveOrg` — the single rebuild point for the client, the org+project-keyed
+  states cache, the cached display name, the active work item, the tree and the webview config —
+  and the AdoClient is resolved per access instead of snapshotted at container build. Every
+  persisted work-item reference (session, agent run, draft, tree node, active work item) carries
+  its org id behind one guard that refuses a write from another organization, naming both.
 - **The ADO PAT and the LLM API key moved to VS Code secret storage.**
   `adoCode.adoPat` and `adoCode.llmApiKey` are now `machine`-scoped placeholders backed by
   `SecretStorage` (`src/config/secretStore.ts`): the token lives in the OS keyring, the setting
@@ -50,6 +69,15 @@ All notable changes to ADO Code will be documented in this file.
   Branch protection on `main` now requires the CI checks.
 
 ### Changed
+- **The active organization is named and switchable without the Command Palette.** The chat header
+  carries an organization switcher beside the project switcher, the work-items view title bar has a
+  switch action, and the Organizations editor marks the active entry, offers "Use in this
+  workspace", and shows per entry the id, host, project and whether it has a PAT of its own (and
+  refuses to save an entry with no id or an unparseable url). The free-text `adoOrganization` /
+  `adoServerUrl` rows are hidden while an `organizations` array is in use (legacy single-org path
+  only), the wizard picks the organization from the configured list and reports the host it
+  actually contacts, and the quick pick picks by id, marks the current entry and shows the host
+  and PAT state. A cancelled pick changes nothing, rebuilds nothing and says nothing.
 - **`ChatViewProvider` message handling is a dispatch map.** 68 `switch` arms moved into eight
   domain modules under `src/webview/handlers/` (chat, config, work items, agents, drafts, sessions,
   skills, project) against a total `HandlerMap` type, so a new webview message type without a
@@ -71,6 +99,10 @@ All notable changes to ADO Code will be documented in this file.
   (dead initialisers dropped, four rethrows given a `cause`).
 
 ### Fixed
+- Work items name their organization wherever they are shown or acted on — tree rows, the detail
+  panel tab (`ADO-1234 @ contoso`), the completion toast and the changelog entry — and the
+  changelog link is built from the active organization’s resolved base url instead of
+  `dev.azure.com/<adoOrganization>`, so a per-org or on-prem url resolves for the reader.
 - A credential already stored in the keyring was overwritten by a stale `settings.json` value
   during the one-time migration.
 - `escapeHtml` in `src/webview/markdown.ts` did not escape `'`.

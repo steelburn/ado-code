@@ -245,11 +245,11 @@ suite('Wizard ADO check — host wiring', () => {
     assert.ok(/\basync validateAdo\(/.test(src), 'the probe lives on the provider');
     assert.ok(/type: 'adoValidation'/.test(src), 'the verdict is posted back to the wizard');
     assert.ok(
-      /return \{ ok: true, organization, projectCount: projects\.length \};/.test(src),
+      /return \{ ok: true, organization, organizationId: target\.id, url: target\.url, projectCount: projects\.length \};/.test(src),
       'a successful probe reports how many projects the token can see',
     );
     assert.ok(
-      /return \{ ok: false, organization, error:/.test(src),
+      /return \{ ok: false, organization, organizationId: target\.id, url: target\.url, error:/.test(src),
       'a rejected credential comes back as a verdict, not a thrown error',
     );
   });

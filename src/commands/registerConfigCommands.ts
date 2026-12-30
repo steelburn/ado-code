@@ -7,7 +7,6 @@
  */
 import * as vscode from 'vscode';
 import { getSettings, selectActiveOrganization, updateSettingRespectingScope } from '../config/settings';
-import { createServices } from '../services';
 import { compactArtifactsCommand, showContextCostCommand } from '../services/artifacts/ArtifactMaintenance';
 import { logger } from '../services/logger';
 import { showTurnOutcomesCommand } from '../services/metrics/turnOutcomeCommand';
@@ -165,16 +164,14 @@ function handleShowTokenUsage() {
 /** adoCode.switchOrganization */
 async function handleSwitchOrganization(context: vscode.ExtensionContext, commandDeps: CommandDeps) {
 
-  await selectActiveOrganization(context);
-  commandDeps.setServices(createServices(context));
-  // Re-wire the understanding summarizer — the new services bundle has a
-  // fresh (empty) cache.
-  commandDeps.wireUnderstanding(commandDeps.services);
-  commandDeps.chatProvider.setServices(commandDeps.services);
-  // The rebuilt bundle carries a fresh to-do store — re-point the view.
-  commandDeps.todoProvider.setStore(commandDeps.services.todos);
-  commandDeps.updateTodoBadge();
-  commandDeps.statesCache.clearAll();
+  // ONE binding write, ONE rebuild: `selectActiveOrganization` stores the
+  // org+project pair and then fires onDidChangeActiveOrg, which rebuilds the
+  // services bundle (AdoClient, org-keyed states cache, chat identity, webview
+  // config). A cancelled pick — or picking the organization that is already
+  // active — returns false: nothing is rebuilt, no cache is cleared and nothing
+  // is announced.
+  const switched = await selectActiveOrganization(context);
+  if (!switched) return;
   await commandDeps.chatProvider.refreshWorkItems();
   vscode.window.showInformationMessage('ADO Code: switched organization.');
 

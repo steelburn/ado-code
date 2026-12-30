@@ -7,7 +7,7 @@
  */
 import * as vscode from 'vscode';
 import { WorkItemNode } from '../ado/WorkItemsTreeProvider';
-import { getActiveOrg, getSettings } from '../config/settings';
+import { ActiveOrg, foreignWorkItemMessage, getActiveOrg, getSettings, setActiveOrganization } from '../config/settings';
 import { WORK_ITEMS_MODES } from '../shared/workItemsMode';
 import { WorkItemDetailPanel } from '../webview/WorkItemDetailPanel';
 import type { CommandDeps } from './deps';
@@ -265,10 +265,41 @@ async function handleRequestClarification(commandDeps: CommandDeps, node: WorkIt
 
 }
 
+/**
+ * The cross-organization guard for a tree-node command.
+ *
+ * The node carries the organization its work item was read from. A write for a
+ * DIFFERENT organization is refused — naming the work item and both
+ * organizations, with an offer to switch back — instead of landing on whatever
+ * organization happens to be active. Returns the usable active org, or null.
+ */
+function usableOrgForNode(context: vscode.ExtensionContext, node: WorkItemNode): ActiveOrg | null {
+  const active = getActiveOrg(context, getSettings());
+  if (!active.name || !active.project || !active.pat) {
+    vscode.window.showWarningMessage(active.error
+      ? `ADO Code: ${active.error}`
+      : 'ADO Code: configure organization, project and PAT first.');
+    return null;
+  }
+  const refusal = foreignWorkItemMessage(node, active, node.workItemId);
+  if (refusal) {
+    const back = node.orgName || node.orgId;
+    void vscode.window.showWarningMessage(`ADO Code: refused — ${refusal}`, `Switch to ${back}`)
+      .then(async (pick) => {
+        if (pick === `Switch to ${back}`) await setActiveOrganization(context, node.orgId);
+      });
+    return null;
+  }
+  return active;
+}
+
 /** adoCode.showWorkItemDetail */
 function handleShowWorkItemDetail(context: vscode.ExtensionContext, commandDeps: CommandDeps, node: WorkItemNode) {
 
-  WorkItemDetailPanel.show(context, commandDeps.services.ado, node.workItemId);
+  WorkItemDetailPanel.show(context, commandDeps.services.ado, node.workItemId, {
+    orgId: node.orgId,
+    orgName: node.orgName,
+  });
 
 }
 
@@ -276,11 +307,8 @@ function handleShowWorkItemDetail(context: vscode.ExtensionContext, commandDeps:
 async function handleChangeWorkItemState(context: vscode.ExtensionContext, commandDeps: CommandDeps, node?: WorkItemNode) {
 
   if (!node) return;
-  const active = getActiveOrg(context, getSettings());
-  if (!active.name || !active.project || !active.pat) {
-    vscode.window.showWarningMessage('ADO Code: configure organization, project and PAT first.');
-    return;
-  }
+  const active = usableOrgForNode(context, node);
+  if (!active) return;
   try {
     for (;;) {
       const states = await commandDeps.statesCache.getStates(active.project, node.workItemType);
@@ -324,11 +352,8 @@ async function handleChangeWorkItemState(context: vscode.ExtensionContext, comma
 async function handleTakeOwnership(context: vscode.ExtensionContext, commandDeps: CommandDeps, node?: WorkItemNode) {
 
   if (!node) return;
-  const active = getActiveOrg(context, getSettings());
-  if (!active.name || !active.project || !active.pat) {
-    vscode.window.showWarningMessage('ADO Code: configure organization, project and PAT first.');
-    return;
-  }
+  const active = usableOrgForNode(context, node);
+  if (!active) return;
   try {
     const me = await commandDeps.services.ado.getMe();
     await commandDeps.services.ado.updateWorkItem(active.project, node.workItemId, [
@@ -346,11 +371,8 @@ async function handleTakeOwnership(context: vscode.ExtensionContext, commandDeps
 async function handleReassignWorkItem(context: vscode.ExtensionContext, commandDeps: CommandDeps, node?: WorkItemNode) {
 
   if (!node) return;
-  const active = getActiveOrg(context, getSettings());
-  if (!active.name || !active.project || !active.pat) {
-    vscode.window.showWarningMessage('ADO Code: configure organization, project and PAT first.');
-    return;
-  }
+  const active = usableOrgForNode(context, node);
+  if (!active) return;
   try {
     const members = await commandDeps.services.ado.getProjectTeamMembers(active.project);
     if (members.length === 0) {

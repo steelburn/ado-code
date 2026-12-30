@@ -4,7 +4,7 @@ import { ErrorBanner } from './common/ErrorBanner';
 import './config/styles.css';
 // Stage 2: the catalog and the field widgets now live in ./config/*.
 import { CATEGORIES, ADVANCED_CATEGORY, MODE_ROWS } from '../../../config/catalog';
-import type { ConfigCategory } from '../../../config/catalog';
+import type { ConfigCategory, ConfigSetting } from '../../../config/catalog';
 import { ModelFetcher } from './config/model/ModelFetcher';
 import { EnterPortalCard } from './config/EnterPortalCard';
 import { ModelCapabilitiesLine } from './config/model/ModelCapabilitiesLine';
@@ -166,8 +166,14 @@ export function ConfigurationPage({ onBack, onFetchModels, models, modelsLoading
   // Sidebar categories — Advanced only appears while the toggle is on.
   const categories = isAdvanced ? [...CATEGORIES, ADVANCED_CATEGORY] : CATEGORIES;
   const active = categories.find(c => c.id === activeCategory) ?? categories[0];
+  // The legacy single-org rows (adoOrganization / adoServerUrl) are hidden as soon
+  // as an organizations array is in use: the array is the ONLY place an
+  // organization is named, so the page cannot offer two unlinked ways to name one.
+  const orgsInUse = Array.isArray(config['organizations']) && config['organizations'].length > 0;
+  const visibleSettings = (settings: ConfigSetting[]) =>
+    orgsInUse ? settings.filter(s => !s.legacyOnly) : settings;
   const categorySettingCount = (c: ConfigCategory) =>
-    c.sections.reduce((n, s) => n + s.settings.length, 0) + (c.extraRows?.length ?? 0);
+    c.sections.reduce((n, s) => n + visibleSettings(s.settings).length, 0) + (c.extraRows?.length ?? 0);
 
   return (
     <div className="config-page">
@@ -269,7 +275,7 @@ export function ConfigurationPage({ onBack, onFetchModels, models, modelsLoading
                 <span className="config-section-icon">{section.icon}</span>
                 {section.title}
               </h3>
-              {section.settings.map(setting => (
+              {visibleSettings(section.settings).map(setting => (
                 <div key={setting.key} className="config-field">
                   <label className="config-label">{setting.label}</label>
                   <div className="config-desc">{setting.description}</div>

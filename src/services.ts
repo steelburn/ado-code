@@ -62,26 +62,46 @@ export function createServices(context: vscode.ExtensionContext): Services {
 export function createServiceFactories(
   context: vscode.ExtensionContext,
 ): ServiceFactories<Services> {
-  const settings = getSettings();
   const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
-  // Q1: the active org is per-workspace (workspaceState), set by
-  // selectActiveOrganization() and resolved by getActiveOrg(). Q2: adoServerUrl
-  // (via getActiveOrgBaseUrl) supports on-prem ADO Server.
-  const active = getActiveOrg(context, settings);
 
   // C8 fix: never throw at activation on unconfigured settings — a fresh
   // install has empty org/PAT, and Task 19's welcome view must still render.
-  // AdoClient is constructed lazily (first use) so the extension activates
-  // cleanly; callers guard with the refreshWorkItems config check.
-  // C10 fix: use the per-org URL (active.url) — a per-org on-prem/cloud URL
-  // wins over the global adoServerUrl.
+  //
+  // The active organization is resolved on EVERY access, not once when the
+  // container is built: the workspace binding lives in workspaceState, which
+  // fires no change event, so a client captured at build time outlived the
+  // switch that replaced it and kept talking to the previous organization.
+  // `setActiveOrganization()` fires onDidChangeActiveOrg, which rebuilds this
+  // container — and the identity key below catches anything that slips past.
   let adoClient: AdoClient | null = null;
+  let adoClientKey = '';
+  const resolveAdoClient = (): AdoClient => {
+    const active = getActiveOrg(context, getSettings());
+    if (active.error) {
+      // No usable organization (binding gone, unusable url, no PAT for its
+      // host): a client that refuses with the actionable message. Nothing is
+      // sent anywhere — not to the dead label, not with another host's PAT.
+      const key = `!${active.error}`;
+      if (!adoClient || adoClientKey !== key) {
+        adoClient = AdoClient.unavailable(active.error);
+        adoClientKey = key;
+      }
+      return adoClient;
+    }
+    const key = `${active.id}|${active.url}|${active.pat}`;
+    if (!adoClient || adoClientKey !== key) {
+      // The organization ID (never its label) identifies the client; the base
+      // url was resolved from the entry's own url or from that ID.
+      adoClient = new AdoClient(active.id || active.name, active.pat, active.url);
+      adoClientKey = key;
+    }
+    return adoClient;
+  };
   const ado: AdoClient = new Proxy({} as AdoClient, {
     get(_t, prop) {
-      if (!adoClient) {
-        adoClient = new AdoClient(active.name, active.pat, active.url);
-      }
-      return (adoClient as any)[prop];
+      const client = resolveAdoClient();
+      const value = (client as any)[prop];
+      return typeof value === 'function' ? value.bind(client) : value;
     },
   });
 

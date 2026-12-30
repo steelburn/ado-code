@@ -1106,6 +1106,11 @@
           "group": "navigation"
         },
         {
+          "command": "adoCode.switchOrganization",
+          "when": "view == adoCode.workItems",
+          "group": "navigation"
+        },
+        {
           "command": "adoCode.refreshWorkItems",
           "when": "view == adoCode.workItems",
           "group": "navigation"

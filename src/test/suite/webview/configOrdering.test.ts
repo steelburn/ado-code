@@ -108,12 +108,23 @@ suite('getActiveOrg empty-binding fallback', () => {
     assert.strictEqual(active.project, 'MyProj');
   });
 
-  test('non-empty per-workspace bindings still win (org switcher behavior preserved)', () => {
-    const settings = settingsWith({ adoOrganization: 'global-default', adoProject: 'GlobalProj' });
-    const ctx = ctxWithState({ 'adoCode.activeOrgName': 'workspace-org', 'adoCode.activeProject': 'WsProj' });
+  test('a binding whose organization is gone reports it and builds no url from the dead label', () => {
+    // Finding 2 retired this assertion: it used to pin the dead binding winning
+    // ("workspace-org" resolved to https://dev.azure.com/<that dead label>).
+    const settings = settingsWith({
+      adoOrganization: 'global-default',
+      adoProject: 'GlobalProj',
+      organizations: [
+        { id: 'dev.azure.com/contoso', name: 'contoso', url: 'https://dev.azure.com/contoso', project: 'Core', pat: '' },
+      ],
+    });
+    const ctx = ctxWithState({ 'adoCode.activeOrgBinding': { orgId: 'workspace-org', project: 'WsProj' } });
     const active = getActiveOrg(ctx, settings);
-    assert.strictEqual(active.name, 'workspace-org', 'deliberate per-workspace org binding wins');
-    assert.strictEqual(active.project, 'WsProj');
+    assert.strictEqual(active.boundGone, true, 'the dead binding reports itself');
+    assert.strictEqual(active.url, '', 'no url is built from the dead binding label');
+    assert.strictEqual(active.pat, '', 'no PAT is paired with a dead binding');
+    assert.strictEqual(active.name, 'global-default', 'the settings default org is reported instead');
+    assert.ok((active.error ?? '').includes('no longer configured'), 'the state is actionable');
   });
 });
 
@@ -157,7 +168,7 @@ function makeProviderHarness(state: Record<string, unknown>): {
 }
 
 suite('saveConfig workspaceState sync', () => {
-  test('editing adoProject on the Configuration page rebinds the workspace project', async () => {
+  test('a project edit with no bound organization writes no half-binding', async () => {
     const cfg = vscode.workspace.getConfiguration('adoCode');
     const prevProj = cfg.get<string>('adoProject', '');
     const prevOrg = cfg.get<string>('adoOrganization', '');
@@ -180,8 +191,12 @@ suite('saveConfig workspaceState sync', () => {
       payload.adoProject = 'NewProj'; // the user changed the project field
       await handlers[0]({ type: 'saveConfig', config: payload });
 
-      assert.strictEqual(st['adoCode.activeProject'], 'NewProj', 'edited project rebinds workspaceState');
-      assert.strictEqual(state['adoCode.activeOrgName'], undefined, 'unchanged org must NOT clobber (no binding written)');
+      // org+project is ONE binding object (finding 4): a project edit may only
+      // move the pair while an organization is bound, so with none bound nothing
+      // is written and the legacy single-org path resolves the project from the setting.
+      assert.strictEqual(st['adoCode.activeOrgBinding'], undefined, 'a project edit alone writes no half-binding');
+      assert.strictEqual(st['adoCode.activeProject'], undefined, 'the retired two-key binding stays retired');
+      assert.strictEqual(cfg.get<string>('adoProject'), 'NewProj', 'the setting itself carries the edit');
     } finally {
       resetActiveSecretCache();
       await cfg.update('adoProject', prevProj, vscode.ConfigurationTarget.Global);
@@ -191,14 +206,21 @@ suite('saveConfig workspaceState sync', () => {
     }
   });
 
-  test('clearing adoProject clears the workspace binding', async () => {
+  test('clearing adoProject clears the project half of the bound pair', async () => {
     const cfg = vscode.workspace.getConfiguration('adoCode');
     const prevProj = cfg.get<string>('adoProject', '');
     const prevOrg = cfg.get<string>('adoOrganization', '');
     const prevPat = cfg.get<string>('adoPat', '');
     const prevKey = cfg.get<string>('llmApiKey', '');
-    const state: Record<string, unknown> = { 'adoCode.activeProject': 'BoundProj' };
+    const prevOrgs = cfg.get<any>('organizations', []);
+    const orgId = 'dev.azure.com/myorg';
+    const state: Record<string, unknown> = {
+      'adoCode.activeOrgBinding': { orgId, project: 'BoundProj' },
+    };
     try {
+      await cfg.update('organizations', [
+        { name: 'myorg', url: 'https://dev.azure.com/myorg', project: '' },
+      ], vscode.ConfigurationTarget.Global);
       await cfg.update('adoOrganization', 'myorg', vscode.ConfigurationTarget.Global);
       await cfg.update('adoProject', 'BoundProj', vscode.ConfigurationTarget.Global);
       await cfg.update('adoPat', 'PAT', vscode.ConfigurationTarget.Global);
@@ -211,12 +233,15 @@ suite('saveConfig workspaceState sync', () => {
       for (const key of ['organizations', 'adoOrganization', 'adoProject', 'adoPat', 'adoServerUrl', 'llmProvider', 'llmApiUrl', 'llmApiKey', 'llmModel']) {
         payload[key] = vscode.workspace.getConfiguration('adoCode').get<any>(key);
       }
-      payload.adoProject = ''; // user cleared the project field
+      payload.adoProject = ''; // the user cleared the project field
       await handlers[0]({ type: 'saveConfig', config: payload });
 
-      assert.strictEqual(st['adoCode.activeProject'], undefined, 'clearing the project field clears the stale binding');
+      const bound = st['adoCode.activeOrgBinding'] as { orgId: string; project: string } | undefined;
+      assert.strictEqual(bound?.project, '', 'clearing the project clears the bound pair');
+      assert.strictEqual(bound?.orgId, orgId, 'the organization half is untouched by a project edit');
     } finally {
       resetActiveSecretCache();
+      await cfg.update('organizations', prevOrgs, vscode.ConfigurationTarget.Global);
       await cfg.update('adoProject', prevProj, vscode.ConfigurationTarget.Global);
       await cfg.update('adoOrganization', prevOrg, vscode.ConfigurationTarget.Global);
       await cfg.update('adoPat', prevPat, vscode.ConfigurationTarget.Global);

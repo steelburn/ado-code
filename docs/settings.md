@@ -25,11 +25,11 @@ The **Advanced Configuration** toggle in the sidebar enables the Advanced catego
 
 | Setting | Description |
 |---------|-------------|
-| `adoCode.organizations` | ADO organizations (array of `{ name, url, project, pat? }`) — optional per‑org PAT that overrides the global `adoCode.adoPat` |
-| `adoCode.adoOrganization` | Active Azure DevOps organization name |
-| `adoCode.adoProject` | Active Azure DevOps project name (empty for standalone / no project) |
-| `adoCode.adoServerUrl` | Optional on-prem ADO Server (TFS) base URL — empty = cloud |
-| `adoCode.adoPat` | Personal Access Token |
+| `adoCode.organizations` | The **only** list of ADO organizations the extension uses: array of `{ id, name, url, project, pat? }`. `id` is the stable key (derived once from the url’s host + path, else the lowercased `name`, and written back); labels may repeat, ids may not. `url` must be an absolute http(s) URL — a cloud entry without one builds its url from the `id`. `pat` is a keyring secret, never a settings value |
+| `adoCode.adoOrganization` | Legacy single-org path: the ADO organization — used **only** while no `organizations` array is configured (the Configuration page hides it otherwise) |
+| `adoCode.adoProject` | Active Azure DevOps project name (empty for standalone / no project) — with an array, the project comes from the workspace binding, not from here |
+| `adoCode.adoServerUrl` | Optional on-prem ADO Server (TFS) base URL — empty = cloud. Legacy single-org path only: it never applies to an `organizations` entry |
+| `adoCode.adoPat` | Personal Access Token (keyring) — pairs only with the legacy path and with cloud entries on `dev.azure.com`; an `organizations` entry with its own url needs a PAT of its own |
 | `adoCode.ado.clarificationState` | State set when clarification is requested |
 | `adoCode.ado.warnOnSparseTask` | Warn before starting tasks with no description/AC |
 | `adoCode.llmProvider` | `openai` (default) or `anthropic` |
@@ -82,14 +82,56 @@ The **Advanced Configuration** toggle in the sidebar enables the Advanced catego
 | `adoCode.understanding.maxEntries` | Max cached work items kept in `.ado-code/understanding/` (default `300`); beyond the cap the least-recently-used entries are evicted, while `repo.md` and `knowledge.md` are always kept |
 | `adoCode.skills.maxInjectedChars` | How much of one SKILL.md may be injected into the prompt (default `4000`); over the cap the skill injects its head plus an outline of the remaining sections and the sub-files it references |
 
+## Organizations and the active binding
+
+`adoCode.organizations` is the only list of organizations the extension will use.
+`adoCode.adoOrganization` / `adoCode.adoServerUrl` survive as the legacy single-org
+path for a settings file with no array, and nothing else — the Configuration page
+hides those two rows as soon as an array exists.
+
+- **Identity.** An entry is keyed by `id`, derived once and written back: the url’s
+  host + path (lowercased) when `url` is set, else the trimmed lowercased `name`.
+  `name` is a label — it may be edited and may repeat. Duplicate ids are deduped on
+  read with one log line; duplicate labels are allowed and both stay reachable.
+- **The binding.** One workspace-scoped object, `adoCode.activeOrgBinding =
+  { orgId, project }`, so a half-updated organization/project pair is not
+  representable. Writing an organization resets the project to the new org’s
+  default; a project pick naming a stale org is ignored and logged.
+- **A dead binding.** A binding whose `orgId` is no longer in the array is not an
+  organization: `getActiveOrg` reports the "bound org is gone" state and resolves no
+  url and no PAT, so the tree and chat say the organization this workspace was bound
+  to is no longer configured instead of 404ing against a url built from the dead
+  label. One log line per activation. A legacy `adoCode.activeOrgName` binding is
+  migrated to `activeOrgId` once and the old key cleared.
+- **The url.** An entry’s own `url` is used trimmed and must be an absolute http(s)
+  URL — anything else is refused at read time with a clear message. An entry without
+  one builds the cloud url from the **id**, never from the label, and
+  `adoServerUrl` never applies to it.
+- **The PAT.** An entry’s own PAT wins (keyring, keyed by id). The global
+  `adoCode.adoPat` pairs with the legacy path and with cloud entries on
+  `dev.azure.com` only: an entry with its own url and no PAT of its own is a
+  configuration error naming the organization, and no request is made.
+- **Switching.** `setActiveOrganization` writes the binding and then fires
+  `onDidChangeActiveOrg`; that event is the single rebuild point — AdoClient (now
+  resolved per access, not a container-build snapshot), the org+project-keyed state
+  cache, the cached display name, the active work item, the work-items tree and the
+  webview config. It is reachable from the chat-header switcher, the work-items view
+  title bar, the Organizations editor’s "Use in this workspace" and the Command
+  Palette. A cancelled pick changes nothing and says nothing.
+- **Work-item references.** Sessions, agent runs, drafts, tree nodes and the active
+  work item carry the org id they came from. A write aimed at a work item of another
+  organization is refused, naming the work item and both organizations, with an offer
+  to switch back.
+
 ## Where credentials live
 
 `adoCode.adoPat` and `adoCode.llmApiKey` are **machine-scoped** and stored in the
 VS Code **SecretStorage** keyring, not in `settings.json`. An existing value in
 `settings.json` is migrated into the keyring once, at activation, and removed from
-the file. Per-organization PATs (`adoCode.organizations[].pat`) are migrated to
-per-organization secret keys — the organization name is the key, so two
-organizations never share a PAT.
+the file. Per-organization PATs are keyed by the organization **id**
+(`adoCode.orgPat.<id>`), so renaming an organization keeps its PAT and two
+organizations never share one; entries stored under the old name key are
+re-keyed to the id once at activation.
 
 Because the keyring is machine-scoped, a synced `settings.json` no longer carries
 a credential to another machine. Supply the PAT once per machine:

@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { SecretCache, type SecretAdapter, setActiveSecretCache, activeSecretCache } from './secretStore';
 import { migrateLegacySecrets } from './secretMigration';
 import { getSettings } from './settings';
+import { deriveOrgId } from './orgIdentity';
 import { logger } from '../services/logger';
 
 /**
@@ -25,7 +26,12 @@ export async function activateSecretStore(context: vscode.ExtensionContext): Pro
   setActiveSecretCache(cache);
   const adapter = cache.adapter();
   try {
-    await cache.hydrate(getSettings().organizations.map(org => org.name));
+    // Per-org PATs are keyed by the organization ID, never by its label. An
+    // organization that existed before ids carries its PAT under its label, so
+    // both keys are hydrated here and migrateActiveOrgBinding() moves the label
+    // key onto the id (then deletes it) before anything reads a PAT by id.
+    const orgs = getSettings().organizations;
+    await cache.hydrate([...new Set([...orgs.map(org => org.id ?? deriveOrgId(org)), ...orgs.map(org => org.name)])]);
   } catch (err) {
     logger.warn('secret storage unavailable: credentials read as unset', err);
   }
