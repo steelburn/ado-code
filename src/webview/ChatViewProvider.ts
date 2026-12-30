@@ -6,13 +6,13 @@ import { ChangedFilesTracker } from '../remote/changedFiles';
 import * as vscode from 'vscode';
 import { execFile } from 'child_process';
 import * as path from 'path';
-import { checkProjectDependencies, runAutoInstalls, autoInstallWarnings } from './projectDependencyProbe';
-import { planForTemplate } from '../shared/projectDependencies';
 import * as os from 'os';
 import * as fs from 'fs';
 import { WebviewToExtensionMessage, WorkItemSummary, WorkItemContext, Session, ImageAttachment, TraceEntry, StoredTurnTrace } from '../shared/messages';
-import { parseSaveConfigPayload, parseWizardConfigPayload, splitBlankWriteOnlySecrets, CONFIG_SETTING_KEYS, type ConfigSettingsMap } from '../shared/configSchema';
+import { parseWizardConfigPayload, splitBlankWriteOnlySecrets, isWriteOnlyWizardKey, CONFIG_SETTING_KEYS, type ConfigSettingsMap } from '../shared/configSchema';
 import { WorkItemsMode, workItemsModeLabel } from '../shared/workItemsMode';
+import { createHandlerMap } from './handlers';
+import { dispatchMessage, type HandlerMap } from './handlers/types';
 import { isTurnVisible, foreignRunningTurn, runningElsewhereNotice, sessionRunInfo } from '../shared/sessionRun';
 import { AdoClient, parentIdOf, isTerminalState, terminalStateForType } from '../ado/client';
 import type { AdoWorkItem } from '../ado/types';
@@ -23,9 +23,11 @@ import {
   getActiveOrg,
   isUnregisteredSettingError,
   llmConfigFromSettings,
+  persistSetting,
   STALE_SETTINGS_MANIFEST_HINT,
   updateSettingRespectingScope,
 } from '../config/settings';
+import { requireSecretCache } from '../config/secretStore';
 import { LlmClient } from '../llm/client';
 import { LlmMessage, LlmProviderType, messageText } from '../llm/types';
 import { buildAgentPrompt, wrapMemoryContext, buildChildChecklist, parseDeliveryReport, ChildChecklistItem, extractDelegationSuggestion, formatDiscussionThread } from '../llm/prompts';
@@ -35,9 +37,6 @@ import { readMemoryBudget, remainingMemoryBudget, renderMemoryBlock } from '../m
 import { createToolExecutor, ToolExecutor } from '../llm/tools';
 import { SUBAGENT_TOOL_ALLOWLIST, runSubagent } from '../llm/subagent';
 import { runAgenticChat } from '../llm/agentic';
-import { parseSkillMd, skillFromParsedMd, slugify } from '../shared/parseSkillMd';
-import { capSkillContent, readSkillBudget } from '../shared/skillBudget';
-import { extractSkillArchive, findSkillMd, findSkillJson, collectFiles, cleanupTempDir } from '../shared/extractSkillArchive';
 import { createConsentBroker } from '../llm/consent';
 import { createConfirmationBroker, ConfirmationOption } from '../llm/confirmation';
 import { WorkItemDraft, DraftCreateContext, DraftCreateResult, WorkItemDraftQueue, WorkItemDraftSnapshot, hasPendingDrafts, encodeDraftQueue, decodeDraftQueue } from '../shared/draftQueue';
@@ -59,15 +58,10 @@ import {
   pickAppliedModel,
 } from '../portal/EnterPortalService';
 import type { EnterPortalRequestMessage } from '../shared/enterPortal';
-import { AgentSummaryPanel } from './AgentSummaryPanel';
 import { CHAT_EDITOR_VIEW_TYPE } from './chatEditorSerializer';
 import { DraftQueuePage } from './draftQueuePage';
 import { createWorkspaceSelectionStore, setDraftSelectionStore } from './draftQueueSelection';
 import { buildWebviewHtml } from './webviewHtml';
-import { AgentProgressPanel } from './AgentProgressPanel';
-import { promptAndSaveSvg } from './svgExport';
-import { collectDocumentationExport } from './documentation/exportDocumentation';
-import { promptAndSaveBinary } from './saveBinary';
 import { evaluateAgentsMdSync, replaceManagedBlock, AgentsMdSyncDecision, AgentsMdSyncPrior, writeManagedFileIfChanged } from './agentsMd';
 import { SessionMirror, MirroredSessions } from './SessionMirror';
 import { TurnRecord, classifyTurnOutcome } from '../services/metrics/turnOutcome';
@@ -262,7 +256,7 @@ export function capTurnTrace(entries: TraceEntry[]): StoredTurnTrace | undefined
 /** Approximate stored size of one trace entry, in characters. */
 function traceEntrySize(entry: TraceEntry): number {
   if (entry.kind === 'thinking') return entry.text?.length ?? 0;
-  let args = '';
+  let args: string;
   try {
     args = JSON.stringify(entry.call.arguments ?? {});
   } catch {
@@ -347,27 +341,36 @@ function newestSessionId(sessions: Session[]): string | undefined {
 }
 
 export class ChatViewProvider implements vscode.WebviewViewProvider {
+
+  /**
+   * Message dispatch: one handler per `WebviewToExtensionMessage` type,
+   * assembled from the domain modules in `handlers/`. The map is total over
+   * the union, so a new message type with no handler fails the build here.
+   * Handlers receive this instance through the `HostContext` slice, never the
+   * provider itself.
+   */
+  private readonly handlerMap: HandlerMap = createHandlerMap(this);
   public static readonly viewType = 'adoCode.chat';
-  private _view?: vscode.WebviewView;
-  private _editorPanel?: vscode.WebviewPanel;
+  public _view?: vscode.WebviewView;
+  public _editorPanel?: vscode.WebviewPanel;
   /** Turns already folded into the outcome counters (see recordTurnOutcome). */
   private readonly countedTurns = new WeakSet<object>();
   /** Capability hints from the last /models fetch — live data wins over the heuristic. */
   private lastModelInfos: ModelInfo[] = [];
   // Task 24 (H5): wired via setAgentRunner AFTER both exist (services built
   // before the provider in activate()).
-  private agentRunner?: AgentRunner;
-  private executor?: ToolExecutor;
+  public agentRunner?: AgentRunner;
+  public executor?: ToolExecutor;
   // Consent broker for inline-mode mutating tools: tracks the in-flight
   // approve/reject request so the agentic loop never hangs on a missed prompt.
   // Timeout expiry posts promptExpired so the webview clears the card even
   // when it was hidden (full-page wizard/config) at the moment of expiry.
-  private readonly consentBroker = createConsentBroker(120_000, (req, action) => {
+  public readonly consentBroker = createConsentBroker(120_000, (req, action) => {
     this.postMessage({ type: 'promptExpired', requestId: req.requestId, action });
   });
   // Generic confirmation broker for in-chat cards (replaces native dialogs).
   // Same expiry surface: auto-cancel resolves the wait AND clears the card.
-  private readonly confirmBroker = createConfirmationBroker(120_000, (req) => {
+  public readonly confirmBroker = createConfirmationBroker(120_000, (req) => {
     this.postMessage({ type: 'promptExpired', requestId: req.requestId, action: 'cancel' });
   });
   // Prompt-timeout pause: while the chat view is hidden (user switched to
@@ -376,7 +379,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   // user's decision time. On return the timers resume with the remaining
   // time and the card is re-posted with a fresh expiresAt.
   private viewHidden = false;
-  private wizardOpen = false;
+  public wizardOpen = false;
   private promptsPaused = false;
   // True while the editor-area chat panel exists AND its tab is the visible
   // one. Prompt cards render in whichever webview hosts the conversation, so
@@ -498,7 +501,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   /** See `draftQueuedEmitter`. */
   readonly onDidDraftWorkItem = this.draftQueuedEmitter.event;
 
-  private readonly workItemDrafts = new WorkItemDraftQueue(
+  public readonly workItemDrafts = new WorkItemDraftQueue(
     (draft, ctx) => this.createDraftInAdo(draft, ctx),
   );
 
@@ -572,11 +575,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     return path.join(root, '.ado-code', 'sessions', scope);
   }
 
-  private getSessions(): Session[] {
+  public getSessions(): Session[] {
     return this._context.workspaceState.get<Session[]>(this.sessionsStorageKey, []);
   }
 
-  private async saveSessions(sessions: Session[]): Promise<void> {
+  public async saveSessions(sessions: Session[]): Promise<void> {
     // Mirror FIRST: it is the only write that is guaranteed to be on disk when a
     // hard shutdown hits (Memento's update() is debounced), so it must not
     // depend on the workspaceState write below having landed.
@@ -597,7 +600,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private restorePromise?: Promise<void>;
 
   /** Set only by an explicit clear, the one write allowed to empty a transcript. */
-  private allowEmptyPersist = false;
+  public allowEmptyPersist = false;
 
   /**
    * Run the mirror restore EXACTLY once. The constructor starts it before the
@@ -684,11 +687,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     return id;
   }
 
-  private getActiveSessionId(): string | null {
+  public getActiveSessionId(): string | null {
     return this._context.workspaceState.get<string | null>(this.activeSessionKey, null);
   }
 
-  private async setActiveSessionId(id: string): Promise<void> {
+  public async setActiveSessionId(id: string): Promise<void> {
     // Memento write first (it is what the next launch reads when it is intact)…
     await this._context.workspaceState.update(this.activeSessionKey, id);
     // …then the fsync'd mirror pointer: the Memento is debounced, and the session
@@ -811,15 +814,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    */
   private enterPortalService(): EnterPortalService {
     return new EnterPortalService({
-      secrets: {
-        get: async key => this._context.secrets.get(key),
-        store: async (key, value) => {
-          await this._context.secrets.store(key, value);
-        },
-        delete: async key => {
-          await this._context.secrets.delete(key);
-        },
-      },
+      secrets: requireSecretCache().adapter(),
       logger,
       settings: enterSettingsPort(),
       portalBaseUrl,
@@ -832,7 +827,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * failure — and always carries the CURRENT status, so a surface never keeps
    * rendering a "signed in" badge after its cookie was rejected.
    */
-  private async handleEnterPortal(message: EnterPortalRequestMessage): Promise<void> {
+  public async handleEnterPortal(message: EnterPortalRequestMessage): Promise<void> {
     const service = this.enterPortalService();
     const reply = async (payload: { ok: boolean; error?: string; credentials?: unknown; usage?: unknown }) => {
       this.postMessage({
@@ -897,11 +892,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   constructor(
     private readonly _extensionUri: vscode.Uri,
-    private readonly services: Services,
+    public readonly services: Services,
     // H11: the provider needs ExtensionContext for workspaceState (Q4 history,
     // org switching) and for the tree-refresh callback (C7).
-    private readonly _context: vscode.ExtensionContext,
-    private readonly onItemsFetched?: (items: any[], currentUser?: string) => void
+    public readonly _context: vscode.ExtensionContext,
+    public readonly onItemsFetched?: (items: any[], currentUser?: string) => void
   ) {
     // Opening or swapping the workspace folder changes what the chat can offer
     // (`/new-service`), and that gate rides on the config — re-broadcast it
@@ -959,7 +954,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * owns "which list is live", so every surface (tree, badge, AI tool) reads
    * the same answer; the tree re-renders from the store's change event.
    */
-  private syncTodoSession(): void {
+  public syncTodoSession(): void {
     const id = this.getActiveSessionId();
     this.services.todos.setActiveSession(id || null, id ? this.activeSessionName() : undefined);
     // A different session means a different plan; push it so the console does
@@ -1654,7 +1649,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * resume the pending cards are re-posted with the re-based expiresAt so
    * the webview countdown continues from the true remaining time.
    */
-  private updatePromptPause(): void {
+  public updatePromptPause(): void {
     // The conversation may live in the sidebar view OR in the editor-area
     // panel. Only freeze prompt countdowns when NEITHER chat surface is
     // visible (or a full-page wizard covers them).
@@ -1709,7 +1704,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * persisted set) are recorded without another toggle, and close restores
    * exactly the views the wizard hid.
    */
-  private async setWizardFocus(active: boolean): Promise<void> {
+  public async setWizardFocus(active: boolean): Promise<void> {
     const store = this._context.workspaceState;
     const persisted = store.get<string[]>('adoCode.wizardHiddenViews', []);
     if (active) {
@@ -2118,88 +2113,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** Task 24: agent-related message handlers. */
   public async handleAgentMessage(message: WebviewToExtensionMessage): Promise<void> {
-    switch (message.type) {
-      case 'delegateToAgent':
-        await this.delegateToAgent(message.prompt, message.agent);
-        break;
-      case 'agentFollowUp': {
-        // Empty runId from the webview means "most recent run".
-        let runId = message.runId;
-        if (!runId) {
-          const runs = this.agentRunner?.listRuns() ?? [];
-          const last = runs[runs.length - 1];
-          if (!last) break;
-          runId = last.id;
-        }
-        await this.agentRunner?.followUp(runId, message.prompt);
-        break;
-      }
-      case 'agentCancel':
-        this.agentRunner?.cancel(message.runId);
-        break;
-      case 'dismissAgentRun':
-        // Persist the dismissal so a later re-hydration (panel remount,
-        // extension reload) does not re-show the finished run.
-        this.agentRunner?.dismiss(message.runId);
-        break;
-      case 'reopenAgentOutput': {
-        // Re-open the summary editor panel for a finished run (the user may
-        // have closed it; the summary is persisted on the run record).
-        const run = this.agentRunner?.listRuns().find(r => r.id === message.runId);
-        if (run?.summary) {
-          AgentSummaryPanel.show(this._context, run, run.summary);
-        }
-        break;
-      }
-      case 'openAgentProgress': {
-        // Open the LIVE progress panel in the editor area — works for running
-        // runs (streaming view) AND finished runs (summary inside the panel).
-        const run = this.agentRunner?.listRuns().find(r => r.id === message.runId);
-        if (run) {
-          AgentProgressPanel.show(this._context, run, this.agentRunner?.getRunOutput(run.id));
-        }
-        break;
-      }
-      case 'listAgents': {
-        const agents = await this.services.agents.detect();
-        this.postMessage({ type: 'agentList', agents });
-        // Auto-select agent if only one installed, or prompt for default if multiple
-        const installed = agents.filter(a => a.installed);
-        const cfg = vscode.workspace.getConfiguration('adoCode');
-        const currentDefault = cfg.get<string>('agents.autoSelect', '');
-        if (installed.length === 1 && !currentDefault) {
-          // Only one agent installed — auto-select it
-          await updateSettingRespectingScope(cfg, 'agents.autoSelect', installed[0].name);
-        } else if (installed.length > 1 && !currentDefault) {
-          // Multiple agents, no default set — prompt user
-          const pick = await this.requestConfirmation(
-            'Default Agent',
-            'Multiple agents installed. Select a default for delegation:',
-            [
-              ...installed.map(a => ({ label: a.displayName, value: a.name })),
-              { label: 'Skip', value: '', isDangerous: true },
-            ]
-          );
-          if (pick) {
-            await updateSettingRespectingScope(cfg, 'agents.autoSelect', pick);
-          }
-        }
-        break;
-      }
-      case 'listAgentRuns': {
-        const all = this.agentRunner?.listRuns() ?? [];
-        // Dismissed runs stay hidden across re-hydration (panel remount, reload).
-        const visible = all.filter(r => !this.agentRunner?.isDismissed(r.id));
-        // Only send running + recently finished (last 5 completed)
-        const active = visible.filter(r => r.status === 'running');
-        const recent = visible
-          .filter(r => r.status !== 'running')
-          .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))
-          .slice(0, 5);
-        this.postMessage({ type: 'agentRunsList', runs: [...active, ...recent] });
-        break;
-      }
-    }
+    await this.handleWebviewMessage(message);
   }
 
   /** H-4 fix: resolve the ACTIVE project from workspaceState (org switch). */
@@ -2335,961 +2249,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   private async handleWebviewMessage(message: WebviewToExtensionMessage): Promise<void> {
     try {
-      switch (message.type) {
-          case 'userMessage':
-            this.touchIdle();
-            await this.handleUserMessage(message.content, message.images);
-            break;
-          case 'draftQueueUpdate':
-            this.workItemDrafts.update(message.id, message.patch);
-            break;
-          case 'draftQueueAction':
-            // accept/reject only STAGE a decision (see WorkItemDraftQueue), so
-            // both are reversible through 'undo' until 'finalize' commits them.
-            if (message.action === 'accept' || message.action === 'retry') {
-              this.workItemDrafts.accept(message.ids);
-            } else if (message.action === 'reject') {
-              this.workItemDrafts.reject(message.ids);
-            } else if (message.action === 'undo') {
-              this.workItemDrafts.undo(message.ids);
-            } else if (message.action === 'finalize') {
-              this.workItemDrafts.finalize();
-            } else {
-              this.workItemDrafts.clearCreated();
-            }
-            break;
-          case 'steerMessage':
-            // Steer mode: the user typed while a turn was running. Do NOT start
-            // a new turn (that would abort the in-flight run); buffer the text so
-            // the active agentic loop injects it on its NEXT iteration.
-            // Steer text is only ever meant for the run on screen — a run in
-            // another session must never receive it.
-            if (foreignRunningTurn(this.runningTurnSession, this.getActiveSessionId())) {
-              break;
-            }
-            this.touchIdle();
-            this.pendingSteer.push(message.content);
-            // Interrupt-on-message: cancel any tool currently in flight so the
-            // steer is injected promptly (next iteration) rather than after a
-            // long-running command finishes. The turn itself is NOT aborted.
-            this.interruptRunningTool();
-            this.postMessage({ type: 'steeringQueued', content: message.content });
-            break;
-          case 'sendMessage':
-            // Choice-card answers (AI asked a question, user picked an option)
-            // arrive here — same turn path as a typed message. Without this
-            // case the message was silently dropped and the chat went stale
-            // (spinner on, no LLM turn ever started).
-            this.touchIdle();
-            if (typeof message.choiceRequestId === 'string' && message.choiceRequestId) {
-              // The desktop answered a mirrored card: close it on the phone
-              // too, or the console keeps offering an answer already given.
-              this.resolveChoiceCard(message.choiceRequestId, message.content, 'host');
-            }
-            await this.handleUserMessage(message.content);
-            break;
-          case 'fetchWorkItems':
-            await this.refreshWorkItems();
-            break;
-          case 'getConfig':
-            this.postConfig();
-            if (this._editorPanel) {
-              this._view?.webview.postMessage({ type: 'chatMovedToEditor', inEditor: true });
-            }
-            break;
-          case 'getFullConfig':
-            this.postMessage({ type: 'fullConfig', config: this._allSettings() });
-            break;
-          case 'enterPortal':
-            await this.handleEnterPortal(message);
-            break;
-          case 'saveConfig': {
-            // Apply each setting to VS Code configuration. Per-key try/catch:
-            // one invalid/undeclared value must never abort the loop and
-            // silently drop the remaining keys (a rejected update on an early
-            // key used to prevent adoPat — and everything after it — from ever
-            // being written, while the page still showed "✓ Saved").
-            const cfg = vscode.workspace.getConfiguration('adoCode');
-            // Previous settings — used below to detect which fields the page
-            // actually changed (the page echoes the GLOBAL values, which may
-            // differ from this workspace's deliberate per-workspace override).
-            const prevSettings = getSettings();
-            // Failures are COLLECTED, not fatal: a key VS Code refuses must never
-            // drop the remaining keys on the floor (the per-key try/catch below
-            // only helps if the loop keeps going after a rejection).
-            const saveFailures: string[] = [];
-            let staleManifest = false;
-            // Stage 4: validate the payload before writing. Unknown keys and
-            // non-JSON values are reported and skipped — never aborting, per the
-            // per-key rule above. `modelCapabilities` is a derived value and is
-            // dropped silently by design.
-            const parsed = parseSaveConfigPayload(message.config);
-            if (!parsed.ok) {
-              this.postMessage({ type: 'error', message: `Failed to save: ${parsed.reason}` });
-              break;
-            }
-            for (const { key, reason } of parsed.ignored) {
-              if (key === 'modelCapabilities') continue;
-              console.warn(`[ado-code] saveConfig ignored "${key}" (${reason})`);
-            }
-            for (const [key, value] of parsed.entries) {
-              try {
-                await updateSettingRespectingScope(cfg, key, value);
-              } catch (err) {
-                saveFailures.push(`"${key}": ${err instanceof Error ? err.message : String(err)}`);
-                if (isUnregisteredSettingError(err)) staleManifest = true;
-              }
-            }
-            if (saveFailures.length > 0) {
-              const [first, ...rest] = saveFailures;
-              const more = rest.length > 0 ? ` (+${rest.length} more setting${rest.length === 1 ? '' : 's'})` : '';
-              this.postMessage({ type: 'error', message: `Failed to save ${first}${more}` });
-              // "…is not a registered configuration" is not a value problem: the
-              // window's settings registry predates the running bundle (an update
-              // was installed while this window stayed open). No retry can fix it —
-              // only re-reading the manifest can — so offer the reload.
-              if (staleManifest) {
-                await this.offerReloadForStaleSettings();
-              }
-              break;
-            }
-            // Keep the workspaceState active-org/project bindings in sync for
-            // fields the page actually edited: getActiveOrg consults them FIRST,
-            // so a stale binding (or one left from a wizard save that stored '')
-            // would otherwise shadow the settings just written and ADO would
-            // keep resolving the old org/project. Non-empty wins; clearing the
-            // field clears the binding so the settings default applies.
-            const posted = message.config as Record<string, unknown>;
-            if (typeof posted.adoOrganization === 'string' && posted.adoOrganization !== prevSettings.adoOrganization) {
-              await this._context.workspaceState.update('adoCode.activeOrgName', posted.adoOrganization || undefined);
-            }
-            if (typeof posted.adoProject === 'string' && posted.adoProject !== prevSettings.adoProject) {
-              await this._context.workspaceState.update('adoCode.activeProject', posted.adoProject || undefined);
-            }
-            const sc = this._sanitizedConfig();
-            this.postMessage({ type: 'config', config: sc });
-            this.markDirty();
-            if (sc.configured && sc.adoConfigured) {
-              await this.refreshWorkItems();
-            }
-            break;
-          }
-          case 'updateConfig':
-            await this.applyConfigUpdate(message.config);
-            { const sc = this._sanitizedConfig();
-              this.postMessage({ type: 'config', config: sc });
-              this.markDirty();
-              // Auto-fetch work items after config save if the LLM AND ADO are
-              // configured — with ADO skipped, there is nothing to fetch and
-              // refreshWorkItems would only warn about missing credentials.
-              if (sc.configured && sc.adoConfigured) {
-                await this.refreshWorkItems();
-              }
-            }
-            break;
-          case 'delegateToAgent':
-          case 'agentFollowUp':
-          case 'agentCancel':
-          case 'dismissAgentRun':
-          case 'reopenAgentOutput':
-          case 'openAgentProgress':
-          case 'listAgents':
-          case 'listAgentRuns':
-            await this.handleAgentMessage(message);
-            break;
-          case 'clearConversation': {
-            // Full reset: abort any in-flight LLM stream and clear the loading
-            // state too — a stuck spinner must not leave the input bar dead
-            // after clearing. Any pending consent prompt is denied as well.
-            this.llmAbort?.abort();
-            // Interrupt-on-message: a new turn supersedes any tool still in flight from
-            // the previous one — cancel it so a blocking command does not linger.
-            this.toolInterrupt?.abort();
-            this.consentBroker.rejectAll();
-            this.confirmBroker.rejectAll();
-            // "Allow for Session" approvals are scoped to this chat — a
-            // cleared chat must not keep auto-approving tools.
-            clearSessionAutoApprovals();
-            this.conversation = [];
-            const clearedSessionId = this.getActiveSessionId();
-            if (clearedSessionId) this.conversationBySession.set(clearedSessionId, this.conversation);
-            this.resetConversationCaches();
-            // An explicit clear is the ONE write allowed to empty a transcript.
-            this.allowEmptyPersist = true;
-            try {
-              await this.persistConversation();
-            } finally {
-              this.allowEmptyPersist = false;
-            }
-            this.postMessage({ type: 'historyRestored', messages: [] });
-            this.postMessage({ type: 'loading', loading: false });
-            this.markDirty();
-            break;
-          }
-          case 'stopGeneration':
-            // Abort any in-flight LLM stream and deny pending consent prompts
-            // so the agentic loop can finish instead of blocking on a missed
-            // prompt. The loading spinner is cleared immediately.
-            this.llmAbort?.abort();
-            this.consentBroker.rejectAll();
-            this.confirmBroker.rejectAll();
-            this.postMessage({ type: 'loading', loading: false });
-            logger.info('Chat: generation stopped by user');
-            break;
-          case 'recordTurnTrace':
-            // The turn finished; the webview hands back the Thinking/Tools
-            // record it rendered (only the webview knows the chronological
-            // interleaving). Capped on entry so a verbose turn can never bloat
-            // workspaceState.
-            await this.recordTurnTrace(message.entries, message.content);
-            break;
-          case 'reviewTaskDetail':
-            await this.reviewTaskDetail(message.workItemId);
-            break;
-          case 'requestClarification':
-            try {
-              await this.requestClarification(message.workItemId, message.question, message.mentionCreator);
-            } catch (err) {
-              this.postMessage({ type: 'error', message: `Failed to post clarification: ${err instanceof Error ? err.message : err}` });
-            }
-            break;
-          case 'checkTaskReplies':
-            try {
-              await this.checkTaskReplies(message.workItemId);
-            } catch (err) {
-              this.postMessage({ type: 'error', message: `Failed to check replies: ${err instanceof Error ? err.message : err}` });
-            }
-            break;
-          case 'getEditorContext':
-            this.postMessage({ type: 'editorContext', text: this.buildEditorContext() ?? '' });
-            break;
-          case 'pickFiles':
-            await this.pickFilesForChat();
-            break;
-          case 'searchFiles': {
-            const query = message.query.toLowerCase();
-            const workspaceFolders = vscode.workspace.workspaceFolders;
-            if (!workspaceFolders) {
-              this.postMessage({ type: 'fileSearchResults', results: [] });
-              break;
-            }
-            const files = await vscode.workspace.findFiles('**/*', '**/node_modules/**', 200);
-            const results = files
-              .map(uri => {
-                const relativePath = vscode.workspace.asRelativePath(uri, false);
-                const name = relativePath.split('/').pop() || '';
-                return { path: relativePath, name };
-              })
-              .filter(f => f.name.toLowerCase().includes(query) || f.path.toLowerCase().includes(query))
-              .slice(0, 10);
-            this.postMessage({ type: 'fileSearchResults', results });
-            break;
-          }
-          case 'pickMode':
-            await this.pickMode();
-            break;
-          case 'rerunWizard': {
-            // Force the welcome screen back for a re-run, but remember whether
-            // the install was actually configured: whoever opened this from the
-            // menu must be able to close it again without saving. A first run
-            // has nothing to fall back to, so there the wizard stays modal.
-            const beforeRerun = this._sanitizedConfig();
-            this.postMessage({
-              type: 'config',
-              config: { ...beforeRerun, configured: false, wizardDismissable: Boolean(beforeRerun.configured) },
-            });
-            break;
-          }
-          // Startup recovery. The What's New panel and the output channel are
-          // independent of services and of this webview, so they answer even when
-          // the host is still starting, and the reload is the last resort.
-          case 'showChangelog':
-            await vscode.commands.executeCommand('adoCode.showChangelog');
-            break;
-          case 'openLog':
-            await vscode.commands.executeCommand('adoCode.showLog');
-            break;
-          case 'reloadWindow':
-            await vscode.commands.executeCommand('workbench.action.reloadWindow');
-            break;
-
-          case 'openSettings':
-            // The chat kebab "Configuration…" opens the IN-WEBVIEW
-            // Configuration page (the full-page wizard) — posting back to the
-            // webview lets it maximize itself (sibling views collapse via the
-            // webview's maximizeWizard message).
-            this.postMessage({ type: 'openSettings' });
-            break;
-          case 'showRemoteQr':
-            // Configuration → Remote Oversight: reuse the command so the QR
-            // panel, URL resolution and "not enabled" guidance stay in one place.
-            await vscode.commands.executeCommand('adoCode.remote.showQr');
-            break;
-          case 'copyRemoteUrl':
-            await vscode.commands.executeCommand('adoCode.remote.copyUrl');
-            break;
-          case 'maximizeWizard':
-            // A full-page wizard opened/closed in the chat webview — collapse
-            // the sibling views so the wizard gets the whole container, and
-            // pause/resume prompt timeouts while the wizard hides them.
-            this.wizardOpen = Boolean((message as { active?: boolean }).active);
-            void this.setWizardFocus(this.wizardOpen);
-            this.updatePromptPause();
-            break;
-          case 'cycleMode': {
-            const modes = ['inline', 'plan', 'act', 'yolo'] as const;
-            const current = getSettings().mode;
-            const next = modes[(modes.indexOf(current) + 1) % modes.length];
-            if (next === 'yolo' && !await this.confirmYoloMode()) break;
-            await updateSettingRespectingScope(vscode.workspace.getConfiguration('adoCode'), 'mode', next);
-            this.executor?.setMode(next);
-            this.postMessage({ type: 'modeChanged', mode: next });
-            break;
-          }
-          case 'selectMode': {
-            const selected = message.mode;
-            if (selected === 'yolo' && !await this.confirmYoloMode()) break;
-            await updateSettingRespectingScope(vscode.workspace.getConfiguration('adoCode'), 'mode', selected);
-            this.executor?.setMode(selected);
-            this.postMessage({ type: 'modeChanged', mode: selected });
-            this.markDirty();
-            break;
-          }
-          case 'validateAdo': {
-            // The wizard asks for org + PAT only — the project is chosen per chat
-            // session from the header switcher — so this probe answers "is the ADO
-            // configuration usable" and nothing else.
-            this.postMessage({ type: 'adoValidation', ...await this.validateAdo(message) });
-            break;
-          }
-          case 'fetchProjects': {
-            try {
-              const projects = await this.fetchProjects(message);
-              this.postMessage({
-                type: 'projectList',
-                projects: projects.map(p => ({ id: p.id, name: p.name, state: p.state })),
-              });
-            } catch (err) {
-              this.postMessage({ type: 'error', message: `Failed to fetch projects: ${err instanceof Error ? err.message : err}` });
-            }
-            break;
-          }
-          case 'fetchModels': {
-            try {
-              const models = await this.fetchModels(message);
-              this.postMessage({ type: 'modelList', models });
-            } catch (err) {
-              this.postMessage({ type: 'error', message: `Failed to fetch models: ${err instanceof Error ? err.message : err}` });
-            }
-            break;
-          }
-          case 'selectProject': {
-            await updateSettingRespectingScope(vscode.workspace.getConfiguration('adoCode'), 'adoProject', message.projectName);
-            // Keep workspaceState in sync: getActiveOrg (used by
-            // refreshWorkItems) reads 'adoCode.activeProject' from
-            // workspaceState FIRST — after the org-switcher command has run,
-            // a stale stored value would silently override the setting.
-            await this._context.workspaceState.update('adoCode.activeProject', message.projectName || undefined);
-            this.postMessage({ type: 'config', config: this._sanitizedConfig() });
-            // Re-check workspace binding after project switch
-            const root = this.services.git.workspaceRoot;
-            if (root) this.checkProjectBinding(root);
-            // Auto-refresh work items with new project (or clear if none)
-            if (message.projectName) {
-              await this.refreshWorkItems();
-            } else {
-              this.postMessage({ type: 'workItems', items: [] });
-              this.onItemsFetched?.([], '');
-            }
-            this.markDirty();
-            break;
-          }
-          case 'consentResponse': {
-            this.applyConsentScope(message.approved ? message.scope : undefined);
-            this.consentBroker.resolve(message.requestId, message.approved);
-            this.broadcastResolved(message.requestId, message.approved ? 'approved' : 'denied', 'host');
-            break;
-          }
-          case 'confirmationResponse': {
-            this.confirmBroker.resolve(message.requestId, message.value);
-            this.broadcastResolved(message.requestId, 'approved', 'host');
-            break;
-          }
-          // Task 2: session management
-          case 'listSessions': {
-            this.sendSessionList();
-            const activeId = this.getActiveSessionId();
-            if (activeId) {
-              await this.loadSession(activeId);
-            }
-            if (this.activeWorkItem) {
-              void this.restoreActiveWorkItemDetail();
-            }
-            break;
-          }
-          case 'switchSession':
-            // Switching sessions DETACHES the in-flight turn instead of aborting
-            // it: the run keeps streaming into ITS OWN session buffer (the
-            // post-gate hides it while that session is off-screen) and persists
-            // when it finishes, so switching back shows the live/completed
-            // thread. Agent runs are separate and continue unaffected.
-            await this.loadSession(message.sessionId);
-            // Re-arm the spinner when we switched BACK to a session whose turn
-            // is still running in the background — its live stream resumes.
-            this.postMessage({ type: 'loading', loading: this.isSessionRunning(message.sessionId) });
-            break;
-          case 'newSession':
-            // Same rule as switching: an in-flight turn keeps running in the
-            // background while the fresh session is displayed.
-            await this.createNewSession();
-            break;
-          case 'renameSession': {
-            const allSessions = this.getSessions();
-            const target = allSessions.find(s => s.id === message.sessionId);
-            if (target) {
-              target.name = message.name;
-              await this.saveSessions(allSessions);
-              // Keep the to-do list's stored session name in step with the chat.
-              this.services.todos.rename(message.sessionId, message.name);
-              this.sendSessionList();
-            }
-            break;
-          }
-          case 'deleteSession': {
-            // Ask for confirmation before deleting the session
-            const delSession = this.getSessions().find(s => s.id === message.sessionId);
-            const delConfirmOptions: ConfirmationOption[] = [
-              { label: '🗑️ Delete Session', value: 'confirm', isDangerous: true },
-              { label: '❌ Cancel', value: 'cancel' },
-            ];
-            const delDecision = await this.requestConfirmation(
-              'Delete Session',
-              `Delete "${delSession?.name ?? 'this session'}"? This cannot be undone.`,
-              delConfirmOptions,
-            );
-            if (delDecision !== 'confirm') break;
-            // A running turn for the deleted session has nowhere left to
-            // persist — stop it so its late chunks can't post into a thread
-            // whose session no longer exists.
-            if (this.runningTurnSession === message.sessionId) this.stopRunningTurn();
-            this.conversationBySession.delete(message.sessionId);
-            const updatedSessions = this.getSessions().filter(s => s.id !== message.sessionId);
-            await this.saveSessions(updatedSessions);
-            // The session is gone — its to-do list AND its archived goals go
-            // with it (a plain to-do "Clear" keeps the archive).
-            this.services.todos.removeSession(message.sessionId);
-            // If we deleted the active session, switch to the last remaining one
-            if (this.getActiveSessionId() === message.sessionId) {
-              const fallback = updatedSessions[updatedSessions.length - 1];
-              if (fallback) {
-                await this.loadSession(fallback.id);
-              } else {
-                await this.setActiveSessionId('');
-                this.conversation = [];
-                this.syncTodoSession();
-                this.postMessage({ type: 'historyRestored', messages: [] });
-              }
-            }
-            this.sendSessionList();
-            break;
-          }
-          case 'clearAllSessions': {
-            // Ask for confirmation before wiping all sessions
-            const confirmOptions: ConfirmationOption[] = [
-              { label: '🗑️ Delete All Sessions', value: 'confirm', isDangerous: true },
-              { label: '❌ Cancel', value: 'cancel' },
-            ];
-            const decision = await this.requestConfirmation(
-              'Delete All Sessions',
-              'This will permanently delete all chat sessions. This cannot be undone.',
-              confirmOptions,
-            );
-            if (decision !== 'confirm') break;
-            // Abort any in-flight LLM stream and clear pending approvals
-            this.llmAbort?.abort();
-            this.consentBroker.rejectAll();
-            this.confirmBroker.rejectAll();
-            clearSessionAutoApprovals();
-            // Wipe all sessions
-            await this.saveSessions([]);
-            await this.setActiveSessionId('');
-            this.conversation = [];
-            this.conversationBySession.clear();
-            // …and every to-do list, which belongs to a session.
-            this.services.todos.removeAll();
-            this.syncTodoSession();
-            this.postMessage({ type: 'historyRestored', messages: [] });
-            this.postMessage({ type: 'loading', loading: false });
-            this.sendSessionList();
-            this.markDirty();
-            break;
-          }
-          // Skill management
-          case 'getSkillCatalog':
-            this.postMessage({
-              type: 'skillCatalog',
-              skills: this.services.skills.getAllSkills(),
-            });
-            break;
-          case 'installSkill': {
-            const installResult = this.services.skills.installSkill(message.skill);
-            this.postMessage({
-              type: 'skillInstalled',
-              skillId: message.skillId,
-              success: installResult,
-            });
-            break;
-          }
-          case 'uninstallSkill': {
-            const uninstallResult = this.services.skills.uninstallSkill(message.skillId);
-            this.postMessage({
-              type: 'skillUninstalled',
-              skillId: message.skillId,
-              success: uninstallResult,
-            });
-            break;
-          }
-          case 'enableSkill':
-            this.services.skills.enableSkill(message.skillId);
-            this.postMessage({
-              type: 'skillEnabled',
-              skillId: message.skillId,
-              enabled: true,
-            });
-            break;
-          case 'disableSkill':
-            this.services.skills.disableSkill(message.skillId);
-            this.postMessage({
-              type: 'skillEnabled',
-              skillId: message.skillId,
-              enabled: false,
-            });
-            break;
-          case 'executeSkill': {
-            // Inject the skill's prompt as a user message into the chat
-            const skill = this.services.skills.getSkill(message.request.skillId);
-            if (skill && skill.enabled) {
-              const rawPrompt = skill.prompt || skill.knowledge || '';
-              const skillCap = capSkillContent(rawPrompt, { maxChars: readSkillBudget(), skillName: skill.name });
-              const prompt = skillCap.content;
-              if (prompt) {
-                // Build the content with skill context
-                const skillContent = `[Skill: ${skill.name}]\n\n${prompt}`;
-                await this.handleUserMessage(skillContent);
-              } else {
-                this.postMessage({
-                  type: 'error',
-                  message: `Skill "${skill.name}" has no prompt or knowledge content to execute.`,
-                });
-              }
-            } else if (skill && !skill.enabled) {
-              this.postMessage({
-                type: 'error',
-                message: `Skill "${skill.name}" is disabled. Enable it first.`,
-              });
-            } else {
-              this.postMessage({
-                type: 'error',
-                message: `Skill "${message.request.skillId}" not found.`,
-              });
-            }
-            break;
-          }
-          case 'getSkillDetail': {
-            const skill = this.services.skills.getSkill(message.skillId);
-            this.postMessage({
-              type: 'skillDetail',
-              skill: skill || null,
-            });
-            break;
-          }
-          case 'importSkillFromDisk': {
-            // Open file picker for .json, .md, .tar.gz, .tgz, .zip skill files
-            const uris = await vscode.window.showOpenDialog({
-              canSelectFiles: true,
-              canSelectFolders: false,
-              canSelectMany: false,
-              filters: {
-                'Skill Files': ['json', 'md', 'tar.gz', 'tgz', 'zip'],
-                'JSON Skills': ['json'],
-                'SKILL.md': ['md'],
-                'Skill Archives': ['tar.gz', 'tgz', 'zip'],
-              },
-              title: 'Import Skill',
-            });
-            if (!uris || uris.length === 0) {
-              this.postMessage({ type: 'skillImportResult', success: false, error: 'No file selected' });
-              break;
-            }
-
-            const filePath = uris[0].fsPath;
-            const ext = filePath.toLowerCase();
-
-            try {
-              let importedSkill: any = null;
-
-              if (ext.endsWith('.json')) {
-                // ── JSON skill file ─────────────────────────────
-                const raw = await vscode.workspace.fs.readFile(uris[0]);
-                const text = Buffer.from(raw).toString('utf-8');
-                const parsed = JSON.parse(text);
-                if (!parsed.id || !parsed.name || !parsed.description) {
-                  this.postMessage({
-                    type: 'skillImportResult',
-                    success: false,
-                    error: 'Invalid skill file: missing required fields (id, name, description)',
-                  });
-                  break;
-                }
-                importedSkill = {
-                  id: parsed.id,
-                  name: parsed.name,
-                  description: parsed.description,
-                  version: parsed.version || '1.0.0',
-                  author: parsed.author || 'Custom',
-                  category: parsed.category || 'custom',
-                  tags: parsed.tags || [],
-                  icon: parsed.icon || '🧩',
-                  prompt: parsed.prompt,
-                  toolChain: parsed.toolChain,
-                  knowledge: parsed.knowledge,
-                  installed: true,
-                  enabled: true,
-                  builtin: false,
-                  source: 'local' as const,
-                  config: parsed.config,
-                };
-
-              } else if (ext.endsWith('.md')) {
-                // ── SKILL.md file ───────────────────────────────
-                const raw = await vscode.workspace.fs.readFile(uris[0]);
-                const text = Buffer.from(raw).toString('utf-8');
-                const parsed = parseSkillMd(text);
-                const partial = skillFromParsedMd(parsed);
-                importedSkill = {
-                  ...partial,
-                  installed: true,
-                  enabled: true,
-                  builtin: false,
-                  source: 'local' as const,
-                };
-
-              } else if (ext.endsWith('.tar.gz') || ext.endsWith('.tgz') || ext.endsWith('.zip')) {
-                // ── Archive (.tar.gz / .tgz / .zip) ─────────────
-                const { dir } = await extractSkillArchive(filePath);
-                let extractedSkill: any = null;
-
-                // Try SKILL.md first, then .json
-                const skillMdPath = findSkillMd(dir);
-                if (skillMdPath) {
-                  const raw = await vscode.workspace.fs.readFile(vscode.Uri.file(skillMdPath));
-                  const text = Buffer.from(raw).toString('utf-8');
-                  const parsed = parseSkillMd(text);
-                  const partial = skillFromParsedMd(parsed);
-                  extractedSkill = {
-                    ...partial,
-                    installed: true,
-                    enabled: true,
-                    builtin: false,
-                    source: 'local' as const,
-                  };
-                } else {
-                  const jsonPath = findSkillJson(dir);
-                  if (jsonPath) {
-                    const raw = await vscode.workspace.fs.readFile(vscode.Uri.file(jsonPath));
-                    const text = Buffer.from(raw).toString('utf-8');
-                    const parsed = JSON.parse(text);
-                    extractedSkill = {
-                      id: parsed.id || slugify(parsed.name || 'imported'),
-                      name: parsed.name || 'Imported Skill',
-                      description: parsed.description || 'No description',
-                      version: parsed.version || '1.0.0',
-                      author: parsed.author || 'Custom',
-                      category: parsed.category || 'custom',
-                      tags: parsed.tags || [],
-                      icon: parsed.icon || '🧩',
-                      prompt: parsed.prompt,
-                      toolChain: parsed.toolChain,
-                      knowledge: parsed.knowledge,
-                      installed: true,
-                      enabled: true,
-                      builtin: false,
-                      source: 'local' as const,
-                      config: parsed.config,
-                    };
-                  }
-                }
-
-                // Collect included files for reference
-                const files = collectFiles(dir);
-                if (extractedSkill && files.length > 0) {
-                  extractedSkill._archiveFiles = files;
-                  extractedSkill._archiveDir = dir;
-                } else {
-                  cleanupTempDir(dir);
-                }
-
-                importedSkill = extractedSkill;
-
-              } else {
-                this.postMessage({
-                  type: 'skillImportResult',
-                  success: false,
-                  error: `Unsupported file type: ${ext}. Use .json, .md, .tar.gz, .tgz, or .zip`,
-                });
-                break;
-              }
-
-              if (!importedSkill) {
-                this.postMessage({
-                  type: 'skillImportResult',
-                  success: false,
-                  error: 'Could not find a valid skill definition in the file or archive',
-                });
-                break;
-              }
-
-              const ok = this.services.skills.installSkill(importedSkill);
-              if (ok) {
-                this.postMessage({ type: 'skillImportResult', success: true, skill: importedSkill });
-                // Refresh the catalog
-                this.postMessage({
-                  type: 'skillCatalog',
-                  skills: this.services.skills.getAllSkills(),
-                });
-              } else {
-                this.postMessage({
-                  type: 'skillImportResult',
-                  success: false,
-                  error: `Skill "${importedSkill.id}" already exists`,
-                });
-              }
-            } catch (err: any) {
-              this.postMessage({
-                type: 'skillImportResult',
-                success: false,
-                error: `Failed to import: ${err.message || String(err)}`,
-              });
-            }
-            break;
-          }
-          // Skill registry — fetch remote skills
-          case 'getRegistrySkills': {
-            try {
-              const results =
-                await this.services.skillRegistry.fetchAllRegistries();
-              const registrySkills =
-                await this.services.skillRegistry.entriesToSkills(results);
-              // Mark already-installed ones
-              const installedIds = new Set(
-                this.services.skills.getAllSkills().map((s) => s.id),
-              );
-              const skills = registrySkills.map((s) => ({
-                ...s,
-                installed: installedIds.has(s.id),
-                enabled: installedIds.has(s.id),
-              }));
-              this.postMessage({ type: 'registrySkills', skills });
-            } catch (err: unknown) {
-              const msg = err instanceof Error ? err.message : String(err);
-              logger.warn(`ChatViewProvider: getRegistrySkills failed: ${msg}`);
-              this.postMessage({ type: 'registrySkills', skills: [] });
-            }
-            break;
-          }
-          // Skill registry — install a skill from registry
-          case 'installRegistrySkill': {
-            try {
-              const entry = message.entry;
-              const sources = this.services.skillRegistry.getRegistryUrls();
-              const sourceLabel = sources[0]?.label || 'Registry';
-              const skill = await this.services.skillRegistry.downloadSkill(
-                entry,
-                sourceLabel,
-              );
-              if (!skill) {
-                this.postMessage({
-                  type: 'registryInstallResult',
-                  success: false,
-                  error: 'Failed to download skill from registry',
-                });
-                break;
-              }
-              skill.installed = true;
-              skill.enabled = true;
-              const ok = this.services.skills.installSkill(skill);
-              if (ok) {
-                this.postMessage({
-                  type: 'registryInstallResult',
-                  success: true,
-                  skill,
-                });
-                // Refresh the catalog
-                this.postMessage({
-                  type: 'skillCatalog',
-                  skills: this.services.skills.getAllSkills(),
-                });
-              } else {
-                this.postMessage({
-                  type: 'registryInstallResult',
-                  success: false,
-                  error: `Skill "${skill.id}" already exists`,
-                });
-              }
-            } catch (err: unknown) {
-              const msg = err instanceof Error ? err.message : String(err);
-              this.postMessage({
-                type: 'registryInstallResult',
-                success: false,
-                error: msg,
-              });
-            }
-            break;
-          }
-          case 'saveBinary':
-            await promptAndSaveBinary(message.request);
-            break;
-          case 'exportDocumentation': {
-            // Gathers disk-side sources only; rendering stays in the webview.
-            const payload = await collectDocumentationExport(message.request);
-            this.postMessage({
-              type: 'documentationExportPayload',
-              requestId: message.requestId,
-              payload,
-            });
-            break;
-          }
-          case 'saveSvg':
-            await promptAndSaveSvg(message.content, message.defaultName);
-            break;
-          // Project creation wizard
-          case 'dependencyCheck': {
-            // Wizard "Dependencies" step: probe this machine for the toolchain the
-            // selected template needs. Never throws — a broken probe rides the
-            // report's `error` field so the wizard degrades to a soft warning.
-            logger.info('ChatViewProvider: dependencyCheck received');
-            const report = await checkProjectDependencies(
-              message.templateId,
-              message.templateOptions ?? {},
-              { gitInit: message.gitInit !== false },
-            );
-            this.postMessage({ type: 'dependencyCheckResult', requestId: message.requestId, report });
-            break;
-          }
-          case 'projectWizardCreate': {
-            logger.info('ChatViewProvider: projectWizardCreate received');
-            const request = message.request;
-            // The webview sends targetPath:'' ("host will resolve") — resolve it
-            // to the open workspace folder (blank dirs included), or ask the
-            // user to pick a folder when none is open.
-            let targetPath =
-              (request.targetPath || '').trim() ||
-              vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ||
-              '';
-            if (!targetPath) {
-              const picked = await vscode.window.showOpenDialog({
-                canSelectFolders: true,
-                canSelectFiles: false,
-                canSelectMany: false,
-                openLabel: 'Create project here',
-                title: 'Select the folder where the new project will be created',
-              });
-              targetPath = picked?.[0]?.fsPath || '';
-            }
-            if (!targetPath) {
-              this.postMessage({
-                type: 'projectWizardCreated',
-                success: false,
-                path: '',
-                error: 'No target folder selected — project not created.',
-              });
-              break;
-            }
-            const projectResult = await this.services.projectCreation.createProject({ ...request, targetPath });
-            // Dependencies, autonomous half: the wizard already probed the
-            // machine, so when the user left "install project dependencies"
-            // ticked the host runs the template's package install itself
-            // (npm/pip/composer/…). A failure becomes a warning, never a
-            // creation failure — the scaffold is already on disk.
-            if (projectResult.success && request.installDependencies) {
-              if (!projectResult.warnings) projectResult.warnings = [];
-              const projectWarnings: string[] = projectResult.warnings;
-              try {
-                const plan = planForTemplate(request.templateId, request.templateOptions as any, {
-                  gitInit: request.gitInit,
-                });
-                const outcomes = await runAutoInstalls(projectResult.path, plan.autoInstall, {
-                  fileExists: (rel: string) => fs.existsSync(path.join(projectResult.path, rel)),
-                });
-                projectWarnings.push(...autoInstallWarnings(outcomes));
-              } catch (err) {
-                projectWarnings.push(
-                  `Dependency install skipped: ${err instanceof Error ? err.message : String(err)}`,
-                );
-              }
-            }
-            // ADO integration: create a work item for the scaffolded project.
-            // Non-fatal — the project is already on disk; failures become a note.
-            let adoNote = '';
-            if (projectResult.success && request.adoIntegration) {
-              try {
-                const active = getActiveOrg(this._context, getSettings());
-                if (active.name && active.project && active.pat) {
-                  const wi = await this.services.ado.createWorkItem(
-                    active.project,
-                    request.adoWorkItemType || 'Task',
-                    {
-                      title: `Scaffold project: ${request.projectName}`,
-                      description: request.projectDescription || undefined,
-                      areaPath: request.adoAreaPath || undefined,
-                    }
-                  );
-                  adoNote = ` · work item #${wi.id} created`;
-                } else {
-                  adoNote = ' · ADO integration skipped (no organization/PAT configured)';
-                }
-              } catch (err) {
-                adoNote = ` · ADO integration failed: ${err instanceof Error ? err.message : String(err)}`;
-              }
-            }
-            this.postMessage({
-              type: 'projectWizardCreated',
-              success: projectResult.success,
-              path: projectResult.path,
-              error: projectResult.error,
-              warnings: projectResult.warnings,
-              templateId: request.templateId,
-              projectName: request.projectName,
-              documents: projectResult.documents,
-              postCreateSteps: projectResult.postCreateSteps,
-            });
-            if (projectResult.success && projectResult.warnings?.length) {
-              // Post-create steps (Flutter's native runners) get their own
-              // wizard step; the remaining notes (KRiSA coercions, skipped
-              // arming) still ride a toast so they survive the wizard closing.
-              void vscode.window.showWarningMessage(
-                `ADO Code: documentation project created with ${projectResult.warnings.length} note(s) — ${projectResult.warnings
-                  .slice(0, 3)
-                  .join(' · ')}`
-              );
-            }
-            if (projectResult.success) {
-              vscode.window.showInformationMessage(
-                `ADO Code: project "${request.projectName}" created at ${projectResult.path}${adoNote}`
-              );
-              // A freshly scaffolded monorepo should offer `/new-service` right
-              // away; the gate lives in the config the webview already holds.
-              this.postConfig();
-            }
-            break;
-          }
-          case 'moveChatToEditor':
-            await this.openChatInEditor();
-            break;
-          case 'moveChatToSidebar':
-            this.moveChatToSidebar();
-            break;
-        }
+      await dispatchMessage(this.handlerMap, message);
       } catch (err) {
         logger.error('ChatViewProvider: message handler failed', err);
       }
@@ -3374,7 +2334,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    */
   public planSnapshot(): RemotePlanEvent {
     const sessionId = this.getActiveSessionId() || null;
-    let list: { goal?: { text?: string }; items?: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }> } | null = null;
+    let list: { goal?: { text?: string }; items?: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }> } | null;
     try {
       list = sessionId ? this.services.todos.read(sessionId) : null;
     } catch {
@@ -3449,7 +2409,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** Broadcast a resolution so every surface drops the card. */
-  private broadcastResolved(requestId: string, outcome: 'approved' | 'denied' | 'expired', source: 'host' | 'remote'): void {
+  public broadcastResolved(requestId: string, outcome: 'approved' | 'denied' | 'expired', source: 'host' | 'remote'): void {
     this.remoteBridge?.({ type: 'approvalResolved', requestId, outcome, source });
   }
 
@@ -3459,7 +2419,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * desktop card and the phone card, so a remote approval widens exactly the
    * same allowlists a desktop approval would.
    */
-  private applyConsentScope(scope?: string): void {
+  public applyConsentScope(scope?: string): void {
     if (!scope || scope === 'once') return;
     const pending = this.consentBroker.pending;
     if (!pending) return;
@@ -3874,7 +2834,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** Mark content as changed — the next idle refresh cycle will pick it up. */
-  private markDirty(): void {
+  public markDirty(): void {
     this._dirty = true;
   }
 
@@ -3883,7 +2843,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * (typical right after an extension update: the new code is live, the settings
    * registry still holds the old package.json). Only a reload re-reads it.
    */
-  private async offerReloadForStaleSettings(): Promise<void> {
+  public async offerReloadForStaleSettings(): Promise<void> {
     const reload = 'Reload Window';
     const pick = await vscode.window.showWarningMessage(STALE_SETTINGS_MANIFEST_HINT, reload);
     if (pick === reload) {
@@ -3892,7 +2852,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** Record user interaction — resets the idle timer. */
-  private touchIdle(): void {
+  public touchIdle(): void {
     this._lastUserInteraction = Date.now();
   }
 
@@ -3904,7 +2864,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * verdict, so a bad PAT comes back as `{ ok: false, error }` instead of a red
    * banner somewhere else in the UI.
    */
-  private async validateAdo(message: { organization?: string; pat?: string }): Promise<{ ok: boolean; organization?: string; projectCount?: number; error?: string }> {
+  public async validateAdo(message: { organization?: string; pat?: string }): Promise<{ ok: boolean; organization?: string; projectCount?: number; error?: string }> {
     const s = getSettings();
     const active = getActiveOrg(this._context, s);
     const organization = message.organization || active.name;
@@ -3927,7 +2887,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * unsaved credentials, fetch with a temporary client built from those;
    * otherwise fall back to the configured client.
    */
-  private async fetchProjects(message: { organization?: string; pat?: string }) {
+  public async fetchProjects(message: { organization?: string; pat?: string }) {
     if (message.organization && message.pat) {
       const temp = new AdoClient(message.organization, message.pat);
       return temp.getProjects();
@@ -3947,7 +2907,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * returned capability hints so _sanitizedConfig can use LIVE gateway data
    * (OpenRouter/Ollama) for the active model instead of the heuristic alone.
    */
-  private async fetchModels(message: { provider?: string; apiUrl?: string; apiKey?: string }): Promise<ModelInfo[]> {
+  public async fetchModels(message: { provider?: string; apiUrl?: string; apiKey?: string }): Promise<ModelInfo[]> {
     const s = getSettings();
     const config = {
       provider: (message.provider as LlmProviderType) || s.llmProvider,
@@ -3980,7 +2940,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * loaded", with no error and no way out. The fallback payload carries
    * `startupError`, so the webview can explain itself and offer a way forward.
    */
-  private _sanitizedConfig(isEditor: boolean = false) {
+  public _sanitizedConfig(isEditor: boolean = false) {
     try {
       return this._buildConfig(isEditor);
     } catch (err) {
@@ -4045,7 +3005,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** Restore active work item detail into the webview (task panel). */
-  private async restoreActiveWorkItemDetail(): Promise<void> {
+  public async restoreActiveWorkItemDetail(): Promise<void> {
     if (!this.activeWorkItem) return;
     try {
       const project = this.activeProject();
@@ -4083,13 +3043,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** Return all VS Code settings for the Configuration page. */
-  private _allSettings(): ConfigSettingsMap {
+  public _allSettings(): ConfigSettingsMap {
     const cfg = vscode.workspace.getConfiguration('adoCode');
     // Iterate the canonical key list (src/shared/configSchema) rather than a
     // local copy: the hand-maintained duplicate silently dropped 5 settings
     // once, so a Save would clobber their real values (mcp.servers).
     const result: ConfigSettingsMap = {};
     for (const key of CONFIG_SETTING_KEYS) {
+      // Credentials are write-only: they live in SecretStorage and must never
+      // travel back into a webview payload.
+      if (isWriteOnlyWizardKey(key)) continue;
       result[key] = cfg.get(key);
     }
     // NOTE: modelCapabilities is deliberately NOT included — saveConfig
@@ -4099,7 +3062,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** Task 19: persist config from the welcome screen (never echo secrets back). */
-  private async applyConfigUpdate(config: unknown): Promise<void> {
+  public async applyConfigUpdate(config: unknown): Promise<void> {
     const payload =
       config && typeof config === 'object' && !Array.isArray(config)
         ? (config as Record<string, unknown>)
@@ -4130,7 +3093,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     let staleManifest = false;
     for (const [settingKey, value] of writable) {
       try {
-        await updateSettingRespectingScope(cfg, settingKey, value);
+        await persistSetting(cfg, settingKey, value);
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         failures.push('"' + settingKey + '": ' + reason);
@@ -4282,7 +3245,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   // C-4 fix: declared HERE (Task 10), once — Tasks 11/13 refine it but must
   // NOT re-declare (TS2300 duplicate member).
-  private activeWorkItem?: WorkItemContext;
+  public activeWorkItem?: WorkItemContext;
   // Which dataset the merged Work Items tree shows (persisted per workspace).
   private workItemsMode: WorkItemsMode = 'mine';
   // One-time warning when hierarchy expansion falls back to the base list.
@@ -4313,7 +3276,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * Check if the current ADO project is bound to this workspace.
    * If not bound, offer to bind. If bound to a different project, warn.
    */
-  private async checkProjectBinding(root: string): Promise<void> {
+  public async checkProjectBinding(root: string): Promise<void> {
     const settings = getSettings();
     const active = getActiveOrg(this._context, settings);
     const currentProject = active.project;
@@ -5129,29 +4092,29 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   // ── Task 13: LLM wiring ────────────────────────────────────────────
-  private llmAbort?: AbortController;
+  public llmAbort?: AbortController;
   // Steering buffer (chat.inputWhileBusy = 'steer'): user text typed while a
   // turn is in flight. Drained by the active agentic loop at the top of each
   // iteration and injected as a `user` turn — the run is NOT aborted.
-  private pendingSteer: string[] = [];
+  public pendingSteer: string[] = [];
   // `conversation` is extended in Task 26 (multi-turn); declared here for Task 24.
-  private conversation: LlmMessage[] = [];
+  public conversation: LlmMessage[] = [];
   // Per-session conversation buffers. A chat turn is bound to the session that
   // was active when it started and reads/writes ONLY that session's buffer, so
   // switching chats mid-turn can never bleed another session's messages into
   // the visible thread or into the wrong persisted session. `conversation`
   // mirrors the ACTIVE session's buffer (same array identity as its map entry).
-  private readonly conversationBySession = new Map<string, LlmMessage[]>();
+  public readonly conversationBySession = new Map<string, LlmMessage[]>();
   // Session + abort controller of the single in-flight LLM turn (one turn runs
   // at a time extension-wide). Session switches stop the running turn cleanly
   // IN ITS OWN session; these fields identify whose turn it is for that stop.
-  private runningTurnSession?: string;
+  public runningTurnSession?: string;
   private runningTurnAbort?: AbortController;
   // Interrupt-on-message: the AbortController handed to the tool currently in
   // flight. A steer/user message typed mid-turn aborts it so a long-running
   // tool (e.g. run_terminal_command) stops immediately instead of blocking the
   // turn until the iteration boundary. Recreated per tool call by getToolSignal.
-  private toolInterrupt?: AbortController;
+  public toolInterrupt?: AbortController;
   /**
    * 0.6.7: Thinking/Tools records that arrived before their answer was written
    * to the session message list, keyed `${sessionId}\n${answerText}`. Typically
@@ -5195,7 +4158,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** Task 2: persist conversation to the active session in workspaceState. */
-  private async persistConversation(sessionId?: string, conversation?: LlmMessage[]): Promise<void> {
+  public async persistConversation(sessionId?: string, conversation?: LlmMessage[]): Promise<void> {
     const targetId = sessionId ?? this.getActiveSessionId();
     if (!targetId) return;
     // Snapshot the transcript NOW (the caller may keep mutating the live buffer
@@ -5402,7 +4365,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * once the turn completes. Entries are capped on entry; a trace with nothing
    * left after capping is dropped rather than written empty.
    */
-  private async recordTurnTrace(entries: TraceEntry[], content: string): Promise<void> {
+  public async recordTurnTrace(entries: TraceEntry[], content: string): Promise<void> {
     const sessionId = this.getActiveSessionId();
     if (!sessionId) return;
     const stored = capTurnTrace(entries ?? []);
@@ -5441,7 +4404,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   /**
    * Task 2: load a session's messages into the conversation and post to webview.
    */
-  private async loadSession(sessionId: string): Promise<void> {
+  public async loadSession(sessionId: string): Promise<void> {
     const sessions = this.getSessions();
     const session = sessions.find(s => s.id === sessionId);
     if (!session) return;
@@ -5765,7 +4728,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** True while the given session owns the (single) in-flight LLM turn — used to
    *  re-arm the spinner when that session is displayed again. */
-  private isSessionRunning(sessionId: string): boolean {
+  public isSessionRunning(sessionId: string): boolean {
     return !!this.runningTurnSession && this.runningTurnSession === sessionId;
   }
 
@@ -5794,11 +4757,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * next iteration — a user reply is honored promptly instead of waiting for a
    * long-running command to finish.
    */
-  private interruptRunningTool(): void {
+  public interruptRunningTool(): void {
     this.toolInterrupt?.abort();
   }
 
-  private stopRunningTurn(): void {
+  public stopRunningTurn(): void {
     // Interrupt-on-message: also cancel any tool currently in flight so a
     // blocking command stops at once, not just the LLM stream.
     this.toolInterrupt?.abort();
@@ -5922,7 +4885,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     return drained;
   }
 
-  private async handleUserMessage(
+  public async handleUserMessage(
     content: string,
     images?: ImageAttachment[],
     /** 'remote' = typed on the phone: no desktop modal may block the request. */
@@ -6505,7 +5468,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** Task 16: format the active editor file + selection as an LLM context block. */
-  private buildEditorContext(): string | null {
+  public buildEditorContext(): string | null {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return null;
     const doc = editor.document;
@@ -6553,7 +5516,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** Reset per-conversation caches (editor-context dedup key, system-prompt
    *  snapshot for native counting) when the conversation is cleared/swapped. */
-  private resetConversationCaches(): void {
+  public resetConversationCaches(): void {
     this.lastAutoContextKey = undefined;
     this.lastSystemPrompt = undefined;
   }
@@ -6563,7 +5526,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * contents (bounded per file) and hand them to the webview so they can be
    * inserted into the chat draft. Reads are read-only — nothing is written.
    */
-  private async pickFilesForChat(): Promise<void> {
+  public async pickFilesForChat(): Promise<void> {
     const root = vscode.workspace.workspaceFolders?.[0]?.uri;
     try {
       const picked = await vscode.window.showOpenDialog({
@@ -7137,7 +6100,7 @@ First analyze the user story and explain your breakdown reasoning, then output t
   }
 
   /** Warn the user about YOLO mode implications before applying it. Returns true if confirmed. */
-  private async confirmYoloMode(): Promise<boolean> {
+  public async confirmYoloMode(): Promise<boolean> {
     const confirmed = await vscode.window.showWarningMessage(
       'ADO Code: YOLO mode auto-approves ALL tools including shell commands with NO consent prompts. ' +
       'This can execute arbitrary code on your machine. Are you sure?',
