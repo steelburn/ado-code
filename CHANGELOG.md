@@ -2,6 +2,81 @@
 
 All notable changes to ADO Code will be documented in this file.
 
+## [Unreleased]
+
+### Security
+- **The ADO PAT and the LLM API key moved to VS Code secret storage.**
+  `adoCode.adoPat` and `adoCode.llmApiKey` are now `machine`-scoped placeholders backed by
+  `SecretStorage` (`src/config/secretStore.ts`): the token lives in the OS keyring, the setting
+  holds an empty string so a settings file can no longer leak it and Settings Sync no longer
+  carries it, and the value is never sent to a webview. A pre-existing `settings.json` value is
+  migrated once at activation (`src/config/secretMigration.ts`) and removed from the scope that
+  held it — a value the user already re-authenticated in the keyring wins over the stale setting,
+  and a PAT migrated out of a workspace settings file logs an explicit rotate-it warning. The
+  deprecated `adoCode.organizations[].pat` entries become per-organization secrets and are removed
+  when an organization is dropped. Credential writes go through one adapter (`persistSetting`),
+  so a blank field means "unchanged" for every writer.
+- **Markdown → HTML no longer trusts the link target.**
+  Both converters (`src/ado/markdownToHtml.ts`, `src/webview/markdown.ts`) now escape `"` and
+  `'` in addition to `&`, `<` and `>`, and emit an anchor only when `isSafeLinkTarget`
+  (`src/shared/safeLink.ts`) accepts the target — a parsed scheme limited to
+  `http:`/`https:`/`mailto:`, so `javascript:`, `vbscript:`, `data:`, protocol-relative and
+  attribute-breaking targets render as plain text. A label can no longer break out of its anchor.
+- **ADO rich-text field HTML is sanitised by DOMPurify instead of by regex.**
+  The hand-rolled sanitiser in `WorkItemDetailPanel` is gone. Field HTML reaches the panel as
+  escaped data and the panel's own nonce'd script runs DOMPurify with the shared allowlist
+  (`src/shared/sanitizeConfig.ts`) before inserting it, falling back to plain text if the
+  sanitiser bundle fails to load. The allowlist — tags, attributes, URI policy, forbidden
+  `svg`/`math`/`frame`/`frameset` — is pure data, so a host-side unit test asserts the very
+  object the panel uses.
+- **Per-render CSP nonces.** `AgentSummaryPanel`, `AgentProgressPanel` and
+  `WorkItemDetailPanel` declare `script-src 'nonce-…'` with no `unsafe-inline`, a fresh nonce per
+  render, and no remote `img-src` origins.
+
+### Added
+- **CI on every push and pull request** (`.github/workflows/ci.yml`): typecheck + lint (with a
+  self-test asserting that one new warning fails the job), unit tests, webview-bundle freshness,
+  and a Windows `.vsix` package + smoke run, alongside the existing version-drift gate.
+- **`npm run lint:ratchet`** (`scripts/lint-ratchet.js` + `scripts/lint-baseline.json`) fails when
+  a known lint finding grows — per rule, per bucket — and reports when the baseline can be lowered
+  further. A pre-push hook runs it. The baseline is 222 `no-explicit-any` in the host, 41 in the
+  webview and 11 unused bindings in `.tsx`.
+- **Command palette curation.** All 101 contributed commands now have an explicit decision: 32
+  always visible, 26 behind a context key, 43 hidden as tree-item-only. `viewsWelcome` added for
+  the Work Items view (split on a new `adoCode.adoConfigured` key) and the Worktrees view, and
+  `activationEvents` trimmed from 71 entries to the 2 webview panels VS Code cannot infer.
+- **Contributor and security documentation**: `CONTRIBUTING.md`, `SECURITY.md`, private
+  vulnerability reporting enabled, `.github/dependabot.yml`, `.editorconfig`, `.gitattributes`.
+  Branch protection on `main` now requires the CI checks.
+
+### Changed
+- **`ChatViewProvider` message handling is a dispatch map.** 68 `switch` arms moved into eight
+  domain modules under `src/webview/handlers/` (chat, config, work items, agents, drafts, sessions,
+  skills, project) against a total `HandlerMap` type, so a new webview message type without a
+  handler is a compile error; the six command-driven types no webview ever posts are an explicit
+  `NON_CHAT_MESSAGES` opt-out. `ChatViewProvider.ts` is 1,037 lines shorter.
+- **`extension.ts` registers commands from domain modules.** `src/commands/` now holds the work
+  item, agent, worktree, memory, to-do, config and remote registrations behind one
+  `registerCommands` entry point, with activation concerns split into
+  `src/config/configSync.ts`, `src/config/secretActivation.ts`,
+  `src/agents/agentRunWiring.ts`, `src/changelog/changelogActivation.ts` and
+  `src/commands/worktreeChangeReview.ts`. `extension.ts` went from 2,659 to 491 lines. One secrets
+  adapter is the only reader of `context.secrets`, and tree-item arguments are typed
+  (`src/commands/treeItem.ts`) rather than `any`.
+- **README restructured** from a 41 KB wall into a pitch, a feature table, a quick start and a
+  documentation index; the detail moved verbatim into `docs/features.md` and `docs/settings.md`,
+  and all 27 documents in `docs/` are now linked (10 were orphaned).
+- **ESLint covers `.tsx`** and `no-useless-assignment`, `preserve-caught-error` and
+  `@typescript-eslint/no-unused-vars` are errors; the 27 findings those rules surfaced are fixed
+  (dead initialisers dropped, four rethrows given a `cause`).
+
+### Fixed
+- A credential already stored in the keyring was overwritten by a stale `settings.json` value
+  during the one-time migration.
+- `escapeHtml` in `src/webview/markdown.ts` did not escape `'`.
+- The sanitiser's URI policy had an unescaped `-` inside a character class, which turned it into a
+  range and stripped scheme-less relative links.
+
 ## [0.8.14] - 2026-12-16
 
 ### Added
