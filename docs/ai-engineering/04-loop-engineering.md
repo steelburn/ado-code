@@ -112,23 +112,31 @@ looks perfect and only the artefact is wrong: a half-applied edit, a stub left
 behind, a caller that was never updated, a claim the diff does not contain.
 
 - **Where it fires.** On the exit handler for a tool-call-free reply, and only
-  when that turn actually mutated files (`edit_file`, `write_to_file`,
-  `apply_diff`, `delete_file` record the touched paths). `reviewUsed` makes it
+  when that turn actually mutated files. The touched paths come from the file
+  tools (`edit_file`, `write_to_file`, `apply_diff`, `delete_file`) PLUS the
+  delta against a worktree snapshot the host takes at turn start
+  (`captureReviewBaseline` / `resolveReviewPaths`), because a shell command
+  writes files without naming any — without it a terminal-only turn reached the
+  reviewer as an empty diff and the gate never fired. `reviewUsed` makes it
   once-per-turn; a read-only turn pays nothing.
 - **What it reviews.** The diff, not the transcript. `reviewDiff` is injected by
   the host (`ChatViewProvider` → `src/services/review/turnDiff.ts`), so the loop
   stays free of git and vscode while the review still sees real file state. The
   diff is scoped to the turn's own paths — foreign uncommitted work is never
-  blamed on the model — and cut at 12,000 chars, 60/40 head and tail, with a
-  visible marker.
+  blamed on the model: the snapshot stamps each dirty path with its git blob id,
+  so an untouched (or byte-identical) file is absent from the delta — and cut at
+  12,000 chars, 60/40 head and tail, with a visible marker.
 - **What it costs.** Exactly one round-trip, with NO tools
   (`chatWithTools(..., [])`): the review decides, the resumed turn acts. That
   required the providers to omit `tools` rather than send `tools: []`, which
   both APIs reject.
 - **What it can change.** Only an actionable `revise`: a defect AND a `NEXT:`
   step. The loop then resumes with `REVIEW_BONUS_ITERATIONS` (6) added to the
-  budget, and the rejected reply is re-emitted with `final: false` so the user
-  never sees it as the answer. `ship`, `unknown`, an empty diff, an abort, a
+  budget, and the rejected reply is re-emitted with `final: false` plus
+  `retractedCompletion: true`: it is never the answer, but the host keeps it and
+  shows it IN FRONT of the follow-up (`composeReviewTurnAnswer`), because that
+  follow-up answers the review ("fixed the defect…") and never the user's
+  original request. `ship`, `unknown`, an empty diff, an abort, a
   provider error and a throwing `reviewDiff` all fall through to the ordinary
   finish.
 - **Why the bonus is additive.** `reviewBonus` and `reflectionBonus` are separate

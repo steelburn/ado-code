@@ -108,6 +108,20 @@ All notable changes to ADO Code will be documented in this file.
 - `escapeHtml` in `src/webview/markdown.ts` did not escape `'`.
 - The sanitiser's URI policy had an unescaped `-` inside a character class, which turned it into a
   range and stripped scheme-less relative links.
+- A turn the automated diff review sent back for a correction ended on the follow-up alone
+  ("fixed the defect…"), describing a correction of a completion the reader never saw. The review
+  gate now flags the retracted completion on its progress update, and the final message shows it
+  first, with the post-review text below (`composeReviewTurnAnswer` in `src/llm/reviewGate.ts`).
+  The retracted text goes through the same fence handling as any other visible answer — its
+  ```choice and delegation blocks are stripped rather than shown as raw JSON, and a choice it
+  offered is still surfaced as a card.
+- **The diff review now covers files a shell command wrote.** It only ever saw the paths an agent
+  *file tool* named, so a turn that edited through `run_terminal_command` (this repo's CRLF files
+  go through node scripts) reached the reviewer as a partial diff — and with no file tool in the
+  turn the gate did not fire at all. The host now snapshots the worktree's dirty paths when the
+  turn starts (`captureWorktreeSnapshot` in `src/services/review/turnDiff.ts`, each path stamped
+  with its git blob id) and reviews that delta on top of the touched paths, so unrelated
+  uncommitted work still stays out of the review.
 
 ## [0.8.14] - 2026-12-16
 

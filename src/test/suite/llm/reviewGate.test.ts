@@ -9,6 +9,7 @@ import {
   truncateDiff,
   MAX_REVIEW_TASK_CHARS,
   buildReviewMessages,
+  composeReviewTurnAnswer,
   summarizeTask,
   truncateTask,
 } from '../../../llm/reviewGate';
@@ -234,5 +235,24 @@ suite('reviewGate — reviewer independence', () => {
     const cut = truncateTask(long);
     assert.ok(cut.length < long.length);
     assert.ok(cut.includes('[task truncated: 500 chars omitted]'));
+  });
+});
+
+suite('reviewGate — composeReviewTurnAnswer', () => {
+  test('puts the retracted completion in front of the post-review text', () => {
+    const out = composeReviewTurnAnswer('I refactored the parser.', 'Fixed the missing null check.');
+    assert.ok(out.startsWith('I refactored the parser.'), 'the original completion must lead');
+    assert.ok(out.endsWith('Fixed the missing null check.'), 'the post-review text must close');
+    assert.ok(out.includes('review'), 'the separator must name the review');
+    assert.ok(
+      out.indexOf('I refactored the parser.') < out.indexOf('Fixed the missing null check.'),
+      'the completion must come before the follow-up'
+    );
+  });
+
+  test('survives a missing half and trims both sides', () => {
+    assert.strictEqual(composeReviewTurnAnswer('', 'only the follow-up'), 'only the follow-up');
+    assert.strictEqual(composeReviewTurnAnswer('only the completion', '  '), 'only the completion');
+    assert.strictEqual(composeReviewTurnAnswer('  a  ', '  b  '), composeReviewTurnAnswer('a', 'b'));
   });
 });

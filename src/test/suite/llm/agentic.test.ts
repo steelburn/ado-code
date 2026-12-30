@@ -1088,6 +1088,32 @@ suite('agentic review gate (roadmap #3)', () => {
     } as any;
   }
 
+  // A turn that edits through the shell: the tool names no path, so the loop's
+  // own filesTouched list stays empty — exactly the case the turn-start
+  // worktree baseline exists for.
+  function shellExecutor(executed: string[]) {
+    const shellTools: LlmTool[] = [
+      {
+        name: 'run_terminal_command',
+        description: 'run a command',
+        parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] },
+      },
+    ];
+    return {
+      tools: shellTools,
+      mode: 'act' as const,
+      setMode(_m: 'inline' | 'plan' | 'act' | 'yolo') {},
+      beginTurn() {},
+      canAutoExecute(_name: string, _args: Record<string, any>): boolean {
+        return true;
+      },
+      async execute(name: string, args: Record<string, any>): Promise<string> {
+        executed.push(`${name}:${args.command}`);
+        return 'ok';
+      },
+    } as any;
+  }
+
   function reply(payload: any) {
     return {
       ok: true,
@@ -1178,6 +1204,13 @@ suite('agentic review gate (roadmap #3)', () => {
     assert.ok(reviewText.includes('src/a.ts'), 'the review must know which files changed');
     // The review round-trip is tool-free, so the provider omits the field.
     assert.strictEqual(reviewRequests[0].tools, undefined, 'a review must not send tools: []');
+
+    // The rejected completion is flagged so the host can show it in front of
+    // the follow-up (which only talks about the defect).
+    const retracted = progress.filter((p) => p.retractedCompletion);
+    assert.strictEqual(retracted.length, 1, 'the retracted completion is flagged once');
+    assert.ok(String(retracted[0].text).includes('done, changed a.ts'));
+    assert.strictEqual(retracted[0].final, false, 'a retracted completion is never final');
 
     // The rejected completion never reached the user as final.
     const finals = progress.filter((p) => p.final && typeof p.text === 'string');
@@ -1411,5 +1444,96 @@ suite('agentic review gate (roadmap #3)', () => {
     )!;
     assert.ok((review.messages as unknown[]).length > 1, 'the replay carries the turn');
     assert.strictEqual(review.model, 'test-model', 'an empty reviewer model keeps the turn model');
+  });
+
+  test('a shell-only turn is reviewed through the host worktree baseline', async () => {
+    const executed: string[] = [];
+    const seenPaths: string[][] = [];
+    let reviewed = false;
+    let baselineCaptures = 0;
+
+    const fetchStub = async (_url: any, init: any) => {
+      const body = JSON.parse(init.body);
+      const msgs = body.messages as Array<{ role: string; content: string }>;
+      const last = msgs[msgs.length - 1];
+      if (typeof last.content === 'string' && last.content.includes('REVIEW TURN')) {
+        reviewed = true;
+        return says('VERDICT: ship\nISSUE: none\nNEXT: none');
+      }
+      if (msgs.some((m) => m.role === 'tool')) {
+        return says('done, rewrote a.ts from a script');
+      }
+      return calls('run_terminal_command', { command: 'node script.cjs' }, 'c1');
+    };
+    (globalThis as any).fetch = fetchStub;
+
+    const client = new LlmClient(config);
+    const result = await runAgenticChat(
+      client,
+      shellExecutor(executed),
+      [{ role: 'user', content: 'rewrite it' }],
+      undefined,
+      10,
+      undefined,
+      {
+        // No file tool ran, so only the host's turn-start baseline can name
+        // what the shell command wrote.
+        captureReviewBaseline: async () => {
+          baselineCaptures++;
+        },
+        resolveReviewPaths: async () => ['src/a.ts'],
+        reviewDiff: async (paths: string[]) => {
+          seenPaths.push(paths);
+          return DIFF;
+        },
+      },
+    );
+
+    assert.strictEqual(baselineCaptures, 1, 'the baseline is captured once, at turn start');
+    assert.deepStrictEqual(executed, ['run_terminal_command:node script.cjs']);
+    assert.ok(reviewed, 'a turn that only ran a command is still reviewed');
+    assert.deepStrictEqual(seenPaths, [['src/a.ts']], 'the review sees the path the baseline named');
+    assert.ok(result.text.includes('rewrote a.ts'), 'the accepted finish stands');
+  });
+
+  test('without a host baseline a turn that named no file is not reviewed', async () => {
+    const executed: string[] = [];
+    let diffCalls = 0;
+    let reviewed = false;
+
+    const fetchStub = async (_url: any, init: any) => {
+      const body = JSON.parse(init.body);
+      const msgs = body.messages as Array<{ role: string; content: string }>;
+      const last = msgs[msgs.length - 1];
+      if (typeof last.content === 'string' && last.content.includes('REVIEW TURN')) {
+        reviewed = true;
+        return says('VERDICT: ship\nISSUE: none\nNEXT: none');
+      }
+      if (msgs.some((m) => m.role === 'tool')) {
+        return says('done, ran a command');
+      }
+      return calls('run_terminal_command', { command: 'node script.cjs' }, 'c1');
+    };
+    (globalThis as any).fetch = fetchStub;
+
+    const client = new LlmClient(config);
+    const result = await runAgenticChat(
+      client,
+      shellExecutor(executed),
+      [{ role: 'user', content: 'rewrite it' }],
+      undefined,
+      10,
+      undefined,
+      {
+        reviewDiff: async () => {
+          diffCalls++;
+          return DIFF;
+        },
+      },
+    );
+
+    assert.strictEqual(diffCalls, 0, 'no path to review, so no review round-trip');
+    assert.ok(!reviewed, 'the gate stays out of a turn it cannot see');
+    assert.ok(result.text.includes('ran a command'));
   });
 });

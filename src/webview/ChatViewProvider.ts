@@ -17,7 +17,12 @@ import { isTurnVisible, foreignRunningTurn, runningElsewhereNotice, sessionRunIn
 import { AdoClient, parentIdOf, isTerminalState, terminalStateForType } from '../ado/client';
 import type { AdoWorkItem } from '../ado/types';
 import { Services } from '../services';
-import { collectTurnDiff } from '../services/review/turnDiff';
+import {
+  WorktreeSnapshot,
+  captureWorktreeSnapshot,
+  collectTurnDiff,
+  resolveReviewPaths,
+} from '../services/review/turnDiff';
 import {
   ActiveOrg,
   findOrgByLabelOrUrl,
@@ -46,6 +51,7 @@ import { readMemoryBudget, remainingMemoryBudget, renderMemoryBlock } from '../m
 import { createToolExecutor, ToolExecutor } from '../llm/tools';
 import { SUBAGENT_TOOL_ALLOWLIST, runSubagent } from '../llm/subagent';
 import { runAgenticChat } from '../llm/agentic';
+import { composeReviewTurnAnswer } from '../llm/reviewGate';
 import { createConsentBroker } from '../llm/consent';
 import { createConfirmationBroker, ConfirmationOption } from '../llm/confirmation';
 import { WorkItemDraft, DraftCreateContext, DraftCreateResult, WorkItemDraftQueue, WorkItemDraftSnapshot, hasPendingDrafts, encodeDraftQueue, decodeDraftQueue } from '../shared/draftQueue';
@@ -5277,6 +5283,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       // message. Throttled — and the turn's own final write supersedes it,
       // because persistConversation keeps writes in issue order.
       let turnDraft = '';
+      // Turn-start worktree snapshot for the review gate (see
+      // src/services/review/turnDiff.ts). Captured when the loop starts so the
+      // review diff also covers files a shell command wrote — a terminal call
+      // names no path, so the loop's own filesTouched list never sees them.
+      let reviewBaseline: WorktreeSnapshot | undefined;
+      // A review turn (the diff review gate in agentic.ts sent the completion
+      // back for a correction) ends with text that answers the REVIEW, not the
+      // user. Keeping the retracted completion lets the final message show
+      // both — see composeReviewTurnAnswer below.
+      let retractedCompletion = '';
       let lastCheckpointAt = 0;
       let checkpointedDraft = '';
       const checkpointTurn = (update: { text?: string; final?: boolean }): void => {
@@ -5349,26 +5365,34 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           } else {
             this.postMessage({ type: 'toolCallDone', callId: update.toolResult.id });
           }
-        } else if (update.text && update.text.trim() && chatShowThinking) {
-          // Only iterations that fed a tool call are thinking/prep text —
-          // the final answer (update.final) is posted whole below.
-          if (!update.final) {
-            // Each iteration's text is ONE complete pre-tool reasoning step
-            // ("Let me check X…") — mark it as a new block so the webview
-            // separates consecutive steps instead of gluing them into one
-            // run-on blob ("…the structure.Let me read…").
-            this.postMessage({ type: 'thinkingMessage', content: update.text, done: false, newBlock: true });
-            // Mirror it as ASSISTANT text flagged `isThinking`. This is NOT a
-            // second copy for display: the webview refuses to buffer flagged
-            // text, and that refusal is the ONLY thing keeping this iteration's
-            // reasoning out of the reply. Without the flag it accumulates into
-            // the webview's answer buffer (which every non-done assistant
-            // message feeds) and is prepended to the final answer — so a
-            // 3-iteration turn would open its answer with two runs of
-            // reasoning text. The thinking block above is what the user sees.
-            this.postMessage({ type: 'assistantMessage', content: update.text, done: false, isThinking: true });
+        } else if (update.text && update.text.trim()) {
+          // The diff review gate sent this completion BACK for a correction,
+          // so it is not the answer the turn ends with. Keep it: the final
+          // message puts it in front of the post-review text, which on its
+          // own only talks about the defect the reviewer named.
+          if (update.retractedCompletion) {
+            retractedCompletion = update.text.trim();
+          } else if (chatShowThinking) {
+            // Only iterations that fed a tool call are thinking/prep text —
+            // the final answer (update.final) is posted whole below.
+            if (!update.final) {
+              // Each iteration's text is ONE complete pre-tool reasoning step
+              // ("Let me check X…") — mark it as a new block so the webview
+              // separates consecutive steps instead of gluing them into one
+              // run-on blob ("…the structure.Let me read…").
+              this.postMessage({ type: 'thinkingMessage', content: update.text, done: false, newBlock: true });
+              // Mirror it as ASSISTANT text flagged `isThinking`. This is NOT a
+              // second copy for display: the webview refuses to buffer flagged
+              // text, and that refusal is the ONLY thing keeping this iteration's
+              // reasoning out of the reply. Without the flag it accumulates into
+              // the webview's answer buffer (which every non-done assistant
+              // message feeds) and is prepended to the final answer — so a
+              // 3-iteration turn would open its answer with two runs of
+              // reasoning text. The thinking block above is what the user sees.
+              this.postMessage({ type: 'assistantMessage', content: update.text, done: false, isThinking: true });
+            }
+            this.setWorkingDetail('thinking…');
           }
-          this.setWorkingDetail('thinking…');
         }
       }, {
         // Steer mode: hand the loop any user text typed mid-run so it is
@@ -5376,7 +5400,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         drainSteering: () => this.takePendingSteer(turnConversation),
         // Review gate (roadmap #3): the diff of what THIS turn changed, handed to
         // one review round-trip before a clean finish is accepted.
-        reviewDiff: (paths: string[]) => collectTurnDiff(this.services.git.workspaceRoot, paths),
+        reviewDiff: (paths: string[]) =>
+          collectTurnDiff(this.services.git.workspaceRoot, paths, reviewBaseline),
+        captureReviewBaseline: async () => {
+          reviewBaseline = await captureWorktreeSnapshot(this.services.git.workspaceRoot);
+        },
+        resolveReviewPaths: (paths: readonly string[]) =>
+          resolveReviewPaths(this.services.git.workspaceRoot, paths, reviewBaseline),
         // Reviewer independence (roadmap #2): a fresh reviewer sees only the task
         // and the diff, and an optional separate model answers it.
         reviewContext: getSettings().reviewContext,
@@ -5408,7 +5438,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       // the user a choice (system-prompt output-format instruction). Strip
       // the fence from everything the user sees or the conversation persists,
       // and use it as the choice prompt — no second model call needed.
-      const fencedChoice = parseChoiceFence(result.text);
+      // A review turn's retracted completion may be the one that offered the
+      // choice: the composed answer shows it, so its fence is the fallback.
+      const fencedChoice = parseChoiceFence(result.text) ?? (retractedCompletion ? parseChoiceFence(retractedCompletion) : null);
       let cleanText = stripChoiceFence(result.text);
       // Never end a chat turn with nothing visible: a model that stops right
       // after its tool work (no closing text) previously produced an invisible
@@ -5429,15 +5461,36 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       }
       // Delegation suggestion (opt-in via chat.suggestDelegation): pull the
       // fenced block out of the visible answer and surface it as an action card.
+      // A review turn's retracted completion is part of the visible answer too
+      // (see below), so its fences must be pulled out as well — otherwise the
+      // machine-readable block renders as raw JSON in the middle of the reply.
+      // One card per turn is enough: the follow-up's suggestion wins.
+      let visibleCompletion = retractedCompletion ? stripChoiceFence(retractedCompletion) : '';
       if (getSettings().chatSuggestDelegation) {
+        const delBefore = visibleCompletion ? extractDelegationSuggestion(visibleCompletion) : null;
+        if (delBefore && delBefore.suggestions.length > 0) {
+          visibleCompletion = delBefore.cleaned;
+        }
         const del = extractDelegationSuggestion(cleanText);
         if (del.suggestions.length > 0) {
           cleanText = del.cleaned;
           turnPost({ type: 'delegationSuggestion', suggestions: del.suggestions });
+        } else if (delBefore && delBefore.suggestions.length > 0) {
+          turnPost({ type: 'delegationSuggestion', suggestions: delBefore.suggestions });
         }
       }
-      turnPost({ type: 'assistantMessage', content: cleanText, done: true });
-      turnConversation.push({ role: 'assistant', content: cleanText });
+      // A review turn ends on the follow-up the model wrote to the review
+      // verdict ("fixed the defect…"), which says nothing about the original
+      // request and reads as a correction of a text the user never saw. Put
+      // the retracted completion back IN FRONT of it, so the final message
+      // shows the answer to the actual task first, then what the review
+      // changed. Structured outcomes (plan / proposed tasks / choice) still
+      // read cleanText — the follow-up only.
+      const answerText = retractedCompletion
+        ? composeReviewTurnAnswer(visibleCompletion, cleanText)
+        : cleanText;
+      turnPost({ type: 'assistantMessage', content: answerText, done: true });
+      turnConversation.push({ role: 'assistant', content: answerText });
       turnConversation = this.trimConversation(turnConversation);
       this.replaceSessionConversation(turnSessionId, turnConversation);
       await this.persistConversation(turnSessionId, turnConversation);
