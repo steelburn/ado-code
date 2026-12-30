@@ -15,7 +15,7 @@ import { createHandlerMap } from './handlers';
 import { dispatchMessage, type HandlerMap } from './handlers/types';
 import { isTurnVisible, foreignRunningTurn, runningElsewhereNotice, sessionRunInfo } from '../shared/sessionRun';
 import { AdoClient, parentIdOf, isTerminalState, terminalStateForType } from '../ado/client';
-import type { AdoWorkItem } from '../ado/types';
+import type { AdoProject, AdoWorkItem } from '../ado/types';
 import { Services } from '../services';
 import {
   WorktreeSnapshot,
@@ -2961,21 +2961,65 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * "AdoClient requires organization and PAT". When the webview supplies
    * unsaved credentials, fetch with a temporary client built from those;
    * otherwise fall back to the configured client.
+   *
+   * A message that NAMES an organization is about that organization — never
+   * about whichever one this workspace happens to be bound to. The candidate is
+   * resolved on its own (its own PAT first, then the global one for a cloud
+   * host), so a per-organization list is right without the webview handing over
+   * a credential it does not have.
    */
   public async fetchProjects(message: { organizationId?: string; organization?: string; pat?: string }) {
-    if ((message.organization || message.organizationId) && message.pat) {
-      const s = getSettings();
-      const target = resolveOrganizationCandidate(this._context, s, message);
-      if (target.error || !target.url) return [];
-      const temp = new AdoClient(target.id || target.name, message.pat, target.url);
-      return temp.getProjects();
-    }
     const s = getSettings();
     const active = getActiveOrg(this._context, s);
+    const named = Boolean((message.organizationId ?? '').trim() || (message.organization ?? '').trim());
+    const typed = (message.pat ?? '').trim();
+    if (named || typed) {
+      const target = resolveOrganizationCandidate(this._context, s, message);
+      if (target.error || !target.url) return [];
+      // Same organization as the binding: the live client already carries its
+      // url and PAT, and it stays in step with the binding.
+      if (!typed && active.id && target.id === active.id) {
+        return this.services.ado.getProjects();
+      }
+      const pat = typed || target.pat;
+      if (!pat) return [];
+      const temp = new AdoClient(target.id || target.name, pat, target.url);
+      return temp.getProjects();
+    }
     if (!active.url || !active.pat || active.error) {
       return [];
     }
     return this.services.ado.getProjects();
+  }
+
+  /**
+   * Project list for ONE configured organization (the Configuration page rows).
+   * The row names the organization by id; it need not be the active one, and it
+   * may hold its own PAT or borrow the global one. Errors come back as a
+   * message instead of an empty list, so the row can say why it is empty.
+   */
+  public async fetchOrgProjects(
+    message: { organizationId?: string; organization?: string; pat?: string },
+  ): Promise<{ projects: AdoProject[]; error?: string }> {
+    const s = getSettings();
+    const target = resolveOrganizationCandidate(this._context, s, message);
+    if (target.error) return { projects: [], error: target.error };
+    if (!target.url) return { projects: [], error: 'This organization has no URL yet.' };
+    const typed = (message.pat ?? '').trim();
+    const pat = typed || target.pat;
+    if (!pat) {
+      return { projects: [], error: 'No PAT for this organization — add one here, or set the global PAT.' };
+    }
+    try {
+      const active = getActiveOrg(this._context, s);
+      if (!typed && active.id && target.id === active.id) {
+        return { projects: await this.services.ado.getProjects() };
+      }
+      const temp = new AdoClient(target.id || target.name, pat, target.url);
+      return { projects: await temp.getProjects() };
+    } catch (err) {
+      return { projects: [], error: err instanceof Error ? err.message : String(err) };
+    }
   }
 
   /**

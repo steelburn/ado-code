@@ -132,6 +132,23 @@ All notable changes to ADO Code will be documented in this file.
   adopted into the list once at activation (`adoptLegacyOrganization` in `src/config/settings.ts`),
   read back from that leftover string, and a wizard save adds a new name to the list instead of
   refusing it (`resolveOrAddOrganization`).
+- **The Configuration page's Organizations editor was unstyled, and a row could not list its
+  own organization's projects.** The editor rendered nine `config-org*` class names that had no
+  rule in `components/config/styles.css`, so the cards had no border, the two status spans ran
+  together (`host: dev.azure.comPAT: none of its own…`) and the remove button dropped to its own
+  line; the rules now live next to the page (a class the editor renders without a rule fails the
+  suite). Each row also names an organization that need not be the one this workspace is bound
+  to, and `fetchProjects` answered a request with a named organization but no PAT in the message
+  from the *bound* organization's client — so the list was either the wrong one or empty. A named
+  organization is now resolved on its own (`resolveOrganizationCandidate`, its own PAT first then
+  the global one for a cloud host), the rows fetch theirs through `fetchOrgProjects` /
+  `orgProjectList` and offer the names in a datalist on the project field, and a failure says why
+  it is empty instead of returning `[]`.
+- **The header project switcher follows the active organization.** Its fetch was latched to once
+  per webview session, so after "Use in this workspace" switched organizations the switcher kept
+  the previous organization's projects — and stayed empty for good when the first fetch had
+  failed on a missing PAT. The latch is keyed on the active organization id now (`projectsOrgRef`
+  in `src/webview-ui/src/App.tsx`).
 
 ## [0.8.14] - 2026-12-16
 

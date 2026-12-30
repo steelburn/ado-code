@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { vscode } from '../../../vscode';
 
 export interface AdoOrg {
   /** Stable identity — what the workspace binding and the per-org PAT key use. */
@@ -64,6 +65,50 @@ export function OrganizationsInput({ value, onChange, activeId, onUse }: Props) 
   // Adopt an externally changed list (another field saved, host repainted).
   useEffect(() => { setDraft(value); }, [JSON.stringify(value)]);
 
+  // Project suggestions per organization id, fetched on demand. The list is
+  // per organization (and per credential), so it is NOT the header switcher's
+  // list — that one is whatever this workspace is bound to.
+  const [projectsById, setProjectsById] = useState<Record<string, string[]>>({});
+  const [projectsLoadingId, setProjectsLoadingId] = useState('');
+  const [projectsError, setProjectsError] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const handler = (event: MessageEvent) => {
+      const msg = event.data;
+      if (!msg || msg.type !== 'orgProjectList') return;
+      const id = String(msg.organizationId || '');
+      setProjectsLoadingId(prev => (prev === id ? '' : prev));
+      if (msg.error) {
+        setProjectsError(prev => ({ ...prev, [id]: String(msg.error) }));
+        return;
+      }
+      const names = (msg.projects || [])
+        .map((p: { name?: string }) => String(p.name || ''))
+        .filter(Boolean);
+      setProjectsById(prev => ({ ...prev, [id]: names }));
+      setProjectsError(prev => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    };
+    window.addEventListener('message', handler);
+    return () => window.removeEventListener('message', handler);
+  }, []);
+
+  /** Ask the host for the project list of ONE organization. */
+  const loadProjects = (org: AdoOrg) => {
+    if (!org.id) return;
+    setProjectsLoadingId(org.id);
+    vscode.postMessage({
+      type: 'fetchOrgProjects',
+      organizationId: org.id,
+      organization: org.name,
+      ...(org.pat ? { pat: org.pat } : {}),
+    });
+  };
+
   /** Commit the draft — but only when every entry is usable. */
   const commit = (next: AdoOrg[]) => {
     setDraft(next);
@@ -99,19 +144,27 @@ export function OrganizationsInput({ value, onChange, activeId, onUse }: Props) 
               <span className="config-org-id" title="Stable identity of this organization">
                 {org.id ? org.id : 'id assigned on save'}
               </span>
-              {active
-                ? <span className="config-org-badge">Active in this workspace</span>
-                : (
-                  <button
-                    className="config-org-use"
-                    type="button"
-                    disabled={!org.id || !!error}
-                    onClick={() => org.id && onUse?.(org.id)}
-                    title="Make this the organization this workspace talks to"
-                  >
-                    Use in this workspace
-                  </button>
-                )}
+              <span className="config-org-actions">
+                {active
+                  ? <span className="config-org-badge">Active in this workspace</span>
+                  : (
+                    <button
+                      className="config-org-use"
+                      type="button"
+                      disabled={!org.id || !!error}
+                      onClick={() => org.id && onUse?.(org.id)}
+                      title="Make this the organization this workspace talks to"
+                    >
+                      Use in this workspace
+                    </button>
+                  )}
+                <button
+                  className="config-mcp-remove"
+                  onClick={() => removeOrg(idx)}
+                  type="button"
+                  title="Remove this organization"
+                >−</button>
+              </span>
             </div>
             <input
               className="config-input"
@@ -125,12 +178,32 @@ export function OrganizationsInput({ value, onChange, activeId, onUse }: Props) 
               value={org.url}
               onChange={e => update(idx, { url: e.target.value })}
             />
-            <input
-              className="config-input"
-              placeholder="Default project"
-              value={org.project}
-              onChange={e => update(idx, { project: e.target.value })}
-            />
+            <div className="config-org-row">
+              <input
+                className="config-input"
+                list={`org-projects-${idx}`}
+                placeholder="Default project"
+                value={org.project}
+                onChange={e => update(idx, { project: e.target.value })}
+              />
+              <datalist id={`org-projects-${idx}`}>
+                {((org.id && projectsById[org.id]) || []).map(name => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+              <button
+                className="config-org-projects"
+                type="button"
+                disabled={!org.id || projectsLoadingId === org.id}
+                onClick={() => loadProjects(org)}
+                title="List this organization's projects"
+              >
+                {projectsLoadingId === org.id ? 'Loading…' : 'Projects'}
+              </button>
+            </div>
+            {!!org.id && !!projectsError[org.id] && (
+              <div className="config-org-error">{projectsError[org.id]}</div>
+            )}
             <input
               className="config-input"
               type="password"
@@ -143,11 +216,10 @@ export function OrganizationsInput({ value, onChange, activeId, onUse }: Props) 
               <span>
                 {org.hasPat || org.pat
                   ? 'PAT: its own'
-                  : 'PAT: none of its own — needs one unless it is a dev.azure.com org'}
+                  : 'PAT: none of its own — needs one unless it is a dev.azure.com org (which borrows the global PAT)'}
               </span>
             </div>
             {error && <div className="config-org-error">{error}</div>}
-            <button className="config-mcp-remove" onClick={() => removeOrg(idx)} type="button" title="Remove">−</button>
           </div>
         );
       })}

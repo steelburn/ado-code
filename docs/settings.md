@@ -122,6 +122,14 @@ hides those two rows as soon as an array exists.
   work item carry the org id they came from. A write aimed at a work item of another
   organization is refused, naming the work item and both organizations, with an offer
   to switch back.
+- **Project lists.** They are per organization. The Configuration page's row asks for its
+  own organization's projects by id (`fetchOrgProjects` → `orgProjectList`) and offers the
+  retrieved names on the project field, and the header switcher's list follows the workspace
+  binding — switching re-fetches it (`projectsOrgRef` in the webview), so the switcher never
+  shows the previous organization's projects. A request that names an organization is
+  resolved on its own (its own PAT first, then the global one for a cloud host), so a row
+  lists a project without the webview ever holding a credential; a failure says why it is
+  empty (no PAT, no url) instead of returning `[]`.
 
 ## Where credentials live
 

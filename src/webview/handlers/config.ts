@@ -199,6 +199,27 @@ export function configHandlers(host: HostContext) {
       }
       return;
     },
+    fetchOrgProjects: async message => {
+      // Configuration page rows: the list belongs to the organization the row
+      // names, which need not be the one this workspace is bound to.
+      try {
+        const result = await host.fetchOrgProjects(message);
+        host.postMessage({
+          type: 'orgProjectList',
+          organizationId: message.organizationId,
+          projects: result.projects.map(p => ({ id: p.id, name: p.name, state: p.state })),
+          ...(result.error ? { error: result.error } : {}),
+        });
+      } catch (err) {
+        host.postMessage({
+          type: 'orgProjectList',
+          organizationId: message.organizationId,
+          projects: [],
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    },
     // One door for "make this organization the active one": the Configuration
     // page, the chat header and the work-items view all send this, and the host
     // writes the binding and fires the rebuild event in the same place.

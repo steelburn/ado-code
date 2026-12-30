@@ -160,6 +160,28 @@ suite('organizations UI surfaces', () => {
   const APP = path.join(REPO_ROOT, 'src/webview-ui/src/App.tsx');
   const WELCOME = path.join(REPO_ROOT, 'src/webview-ui/src/components/WelcomeScreen.tsx');
 
+  test('every class the Organizations editor renders has a rule in the config stylesheet', () => {
+    // The editor shipped with nine unstyled class names: rows had no border, the
+    // two status spans ran together ("host: dev.azure.comPAT: none of its own…")
+    // and the remove button fell to its own line. A class with no rule is the bug.
+    const src = read(ORGS_INPUT);
+    const css = read(path.join(REPO_ROOT, 'src/webview-ui/src/components/config/styles.css'));
+    const used = Array.from(new Set(src.match(/config-[a-z0-9-]+/g) ?? []));
+    assert.ok(used.length > 0, 'the editor renders config-* classes');
+    const missing = used.filter(c => !css.includes('.' + c));
+    assert.deepStrictEqual(missing, [], `classes with no CSS rule: ${missing.join(', ')}`);
+  });
+
+  test('the Organizations editor fetches the project list of the organization the row names', () => {
+    const src = read(ORGS_INPUT);
+    assert.ok(/type: 'fetchOrgProjects'/.test(src), 'the row asks for ITS OWN organization projects');
+    assert.ok(/organizationId: org\.id/.test(src), 'naming it by id, never by label');
+    assert.ok(/orgProjectList/.test(src), 'the answer is routed back to the row');
+    assert.ok(/datalist/.test(src), 'the retrieved names are offered in the project field');
+    const hostHandler = read(path.join(REPO_ROOT, 'src/webview/handlers/config.ts'));
+    assert.ok(/fetchOrgProjects: async/.test(hostHandler), 'the host handles the message');
+  });
+
   test('the Organizations editor marks the active entry and offers "Use in this workspace"', () => {
     const src = read(ORGS_INPUT);
     assert.ok(src.includes('Use in this workspace'), 'the editor offers switching to an entry');

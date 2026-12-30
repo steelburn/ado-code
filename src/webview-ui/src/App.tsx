@@ -240,10 +240,12 @@ function App() {
   // Wizard model picker (LLM provider) — ids + optional live capability hints
   const [models, setModels] = useState<Array<{ id: string; vision?: boolean; tools?: boolean }>>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
-  // Ensures the main-view project switcher fetches the org project list once
-  // per webview session (message-handler closures are stale, so a ref, not
-  // state, gates the one-shot fetch).
-  const projectsRequestedRef = useRef(false);
+  // Id of the organization the header project switcher's list was fetched for.
+  // The host answers for whatever this workspace is bound to, so the list has
+  // to follow the binding: a one-shot latch left the switcher showing the
+  // previous organization's projects — or nothing at all when the first fetch
+  // failed on a missing PAT. (message-handler closures are stale, so a ref.)
+  const projectsOrgRef = useRef<string | null>(null);
   // Watchdog: a project-list fetch that never comes back (wedged message
   // port, host crash) must not leave `projectsLoading` true forever — the
   // header would sit on "Fetching projects…" with no way out.
@@ -724,12 +726,16 @@ function App() {
           // Sync the Chat|Plan|Act toggle with the persisted setting (the
           // webview reloads fresh, but the host kept the stored mode).
           if (cfg.mode) setMode(cfg.mode);
-          // Project switcher: fetch the org project list once the wizard is
-          // fully configured (no creds in the message → host uses saved
-          // settings). ADO may be skipped — never auto-fetch projects when it
-          // isn't configured (the host would only error out).
-          if (cfg.configured && (cfg.adoConnectionConfigured ?? cfg.adoConfigured) === true && !projectsRequestedRef.current) {
-            projectsRequestedRef.current = true;
+          // Project switcher: fetch the org project list for the ACTIVE
+          // organization once the wizard is fully configured (no creds in the
+          // message → host uses saved settings). Re-fetched whenever the
+          // binding moves to another organization. ADO may be skipped — never
+          // auto-fetch projects when it isn't configured (the host would only
+          // error out).
+          const projectsOrgId = cfg.adoOrganizationId ?? '';
+          if (cfg.configured && (cfg.adoConnectionConfigured ?? cfg.adoConfigured) === true && projectsOrgRef.current !== projectsOrgId) {
+            projectsOrgRef.current = projectsOrgId;
+            setProjects([]);
             setProjectsLoading(true);
             armProjectsWatchdog();
             vscode.postMessage({ type: 'fetchProjects' });

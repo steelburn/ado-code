@@ -88,6 +88,7 @@ export const HOST_MEMBERS = [
   'executor',
   'fetchModels',
   'fetchProjects',
+  'fetchOrgProjects',
   'getActiveSessionId',
   'getSessions',
   'handleAgentMessage',

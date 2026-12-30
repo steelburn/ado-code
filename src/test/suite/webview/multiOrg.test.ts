@@ -20,6 +20,7 @@ import { AdoClient } from '../../../ado/client';
 import { WorkItemStatesCache } from '../../../ado/WorkItemStatesCache';
 import { ChatViewProvider } from '../../../webview/ChatViewProvider';
 import {
+  SECRET_KEYS,
   SecretCache,
   resetActiveSecretCache,
   setActiveSecretCache,
@@ -607,6 +608,103 @@ suite('legacy organization adoption', () => {
       await adoptLegacyOrganization(ctxWithState({}, globals));
       assert.strictEqual(cfg().get('organizations'), undefined);
       assert.strictEqual(globals['adoCode.legacyOrgAdopted'], true);
+    });
+  });
+});
+
+// The project list is per ORGANIZATION. A request that NAMES one — the
+// Configuration page rows and the wizard both do, by id — must be answered for
+// that organization, not with the projects of whichever one this workspace
+// happens to be bound to. (Before, a named organization without a PAT in the
+// message fell through to the bound organization's client, and a row could not
+// list its own projects at all.)
+suite('per-organization project list', () => {
+  const cfg = () => vscode.workspace.getConfiguration('adoCode');
+  const CONTOSO = { id: 'dev.azure.com/contoso', name: 'contoso', url: 'https://dev.azure.com/contoso', project: '' };
+  const FABRIKAM = { id: 'dev.azure.com/fabrikam', name: 'fabrikam', url: 'https://dev.azure.com/fabrikam', project: '' };
+  const ONPREM = { id: 'ado.contoso.com/DefaultCollection', name: 'onprem', url: 'https://ado.contoso.com/tfs/DefaultCollection', project: '' };
+
+  async function installSecrets(values: Record<string, string>, newOrgIds: string[]): Promise<void> {
+    const cache = new SecretCache({
+      get: async (key: string) => values[key],
+      store: async () => undefined,
+      delete: async () => undefined,
+    });
+    // hydrate() is what fills the synchronous map getSettings() reads; the
+    // per-org PAT keys are built from the ids the orgs are hydrated with.
+    await cache.hydrate(newOrgIds);
+    setActiveSecretCache(cache);
+  }
+
+  interface SeenRequest {
+    url: string;
+    pat: string;
+  }
+
+  /** Stub the network: record which client (url + token) asked for projects. */
+  async function withProjects(
+    fn: (seen: SeenRequest[]) => Promise<void>,
+  ): Promise<void> {
+    const prevOrgs = cfg().get<any>('organizations', []);
+    const seen: SeenRequest[] = [];
+    const proto = AdoClient.prototype as any;
+    const original = proto.getProjects;
+    proto.getProjects = async function patched(this: any) {
+      const header = String(this.headers?.Authorization ?? '');
+      const decoded = header ? Buffer.from(header.split(' ')[1] || '', 'base64').toString() : '';
+      seen.push({ url: this.baseUrl, pat: decoded.replace(/^:/, '') });
+      return [{ id: 'p1', name: 'ePOS', state: 'wellFormed' }];
+    };
+    try {
+      await fn(seen);
+    } finally {
+      proto.getProjects = original;
+      resetActiveSecretCache();
+      await cfg().update('organizations', prevOrgs, vscode.ConfigurationTarget.Global);
+    }
+  }
+
+  function providerFor(ctx: any): ChatViewProvider {
+    return new ChatViewProvider(
+      vscode.Uri.file('/tmp/ext'),
+      { ado: {}, git: { workspaceRoot: '' } } as any,
+      ctx,
+      () => undefined,
+    );
+  }
+
+  test('a request naming an organization is answered for THAT organization', async () => {
+    await withProjects(async seen => {
+      await installSecrets({ [SECRET_KEYS.orgPat(FABRIKAM.id)]: 'PAT-FABRIKAM' }, [FABRIKAM.id]);
+      await cfg().update('organizations', [CONTOSO, FABRIKAM], vscode.ConfigurationTarget.Global);
+      const ctx = ctxWithState({});
+      await setActiveOrganization(ctx, CONTOSO.id);
+      const projects = await providerFor(ctx).fetchProjects({ organizationId: FABRIKAM.id });
+      assert.strictEqual(projects.length, 1, 'the named organization is the one that answers');
+      assert.deepStrictEqual(seen, [{ url: FABRIKAM.url, pat: 'PAT-FABRIKAM' }]);
+    });
+  });
+
+  test('a named cloud organization with no PAT of its own borrows the global PAT', async () => {
+    await withProjects(async seen => {
+      await installSecrets({ [SECRET_KEYS.adoPat]: 'PAT-GLOBAL' }, [FABRIKAM.id]);
+      await cfg().update('organizations', [CONTOSO, FABRIKAM], vscode.ConfigurationTarget.Global);
+      const ctx = ctxWithState({});
+      await setActiveOrganization(ctx, CONTOSO.id);
+      const res = await providerFor(ctx).fetchOrgProjects({ organizationId: FABRIKAM.id });
+      assert.strictEqual(res.error, undefined);
+      assert.deepStrictEqual(seen, [{ url: FABRIKAM.url, pat: 'PAT-GLOBAL' }]);
+    });
+  });
+
+  test('fetchOrgProjects says WHY a list is empty instead of returning []', async () => {
+    await withProjects(async seen => {
+      await installSecrets({}, [ONPREM.id]);
+      await cfg().update('organizations', [CONTOSO, ONPREM], vscode.ConfigurationTarget.Global);
+      const res = await providerFor(ctxWithState({})).fetchOrgProjects({ organizationId: ONPREM.id });
+      assert.deepStrictEqual(seen, [], 'no request is made without a credential');
+      assert.match(String(res.error), /PAT/, 'the row can tell the user what is missing');
+      assert.deepStrictEqual(res.projects, []);
     });
   });
 });

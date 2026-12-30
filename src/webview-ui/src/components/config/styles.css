@@ -745,3 +745,104 @@
   flex: 1 1 240px;
   margin: 0;
 }
+
+/* ── Organizations editor ───────────────────────────────────────────── */
+.config-orgs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.config-org {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--vscode-widget-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+}
+
+.config-org-active {
+  border-color: var(--vscode-focusBorder, var(--vscode-widget-border));
+}
+
+.config-org-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.config-org-id {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.config-org-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.config-org-badge {
+  font-size: 0.78em;
+  padding: 1px 8px;
+  border-radius: 10px;
+  color: var(--vscode-badge-foreground, inherit);
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.25));
+  white-space: nowrap;
+}
+
+.config-org-use,
+.config-org-projects {
+  background: none;
+  border: 1px solid var(--vscode-widget-border);
+  border-radius: 4px;
+  color: var(--vscode-textLink-foreground);
+  cursor: pointer;
+  font-size: 0.82em;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.config-org-use:hover:not(:disabled),
+.config-org-projects:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.15));
+}
+
+.config-org-use:disabled,
+.config-org-projects:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.config-org-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.config-org-row .config-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.config-org-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 0.8em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.config-org-error {
+  font-size: 0.8em;
+  color: var(--vscode-errorForeground, #f48771);
+}
