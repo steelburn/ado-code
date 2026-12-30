@@ -3,6 +3,7 @@ import type { ContentBlockParam } from '../types';
 import { toModelInfo, ModelInfo } from '../modelCapabilities';
 import { ADO_CODE_USER_AGENT } from '../../shared/version';
 import { llmFetch } from './net';
+import { llmApiError } from './apiError';
 import { joinBaseUrl } from './baseUrl';
 
 /**
@@ -55,7 +56,7 @@ export class OpenAiProvider implements LlmProvider {
     });
 
     if (!response.ok) {
-      throw new Error(`OpenAI API error: ${response.status} ${await response.text()}`);
+      throw llmApiError('OpenAI', response.status, await response.text(), config.model);
     }
 
     const reader = response.body?.getReader();
@@ -138,7 +139,7 @@ export class OpenAiProvider implements LlmProvider {
     });
 
     if (!response.ok) {
-      throw new Error(`OpenAI API error: ${response.status} ${await response.text()}`);
+      throw llmApiError('OpenAI', response.status, await response.text(), config.model);
     }
 
     const parsed = (await response.json()) as any;
