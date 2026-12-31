@@ -2192,11 +2192,26 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     return false;
   }
 
+  /** Wall clock (Date.now()) at which this view's HTML was handed to VS Code.
+   *  Places the webview's own timing marks on the same timeline as the host's. */
+  private _htmlPostedAt = 0;
+
+  /**
+   * The webview reports its own milestones (script parsed, first paint, input
+   * ready). Logged on one line so `time to usable chat` is measurable from the
+   * ADO Code output channel instead of guessed.
+   */
+  public reportWebviewPerf(name: string, ms: number): void {
+    const sinceHtml = this._htmlPostedAt ? Date.now() - this._htmlPostedAt : -1;
+    logger.perf(`chat(paint): ${name} ${ms.toFixed(1)}ms in webview, ${sinceHtml}ms after html`);
+  }
+
   public async resolveWebviewView(
     webviewView: vscode.WebviewView,
     _context: vscode.WebviewViewResolveContext,
     _token: vscode.CancellationToken
   ) {
+    const resolveT0 = performance.now();
     this._view = webviewView;
     // Do NOT reject pending consent here: the user may have switched away
     // while the LLM turn was running, and the agentic loop keeps executing
@@ -2250,6 +2265,23 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       webviewView.webview.postMessage({ type: 'chatMovedToEditor', inEditor: true });
     }
 
+    // Registered HERE, before the first await: the webview asks for its config
+    // and its session list the moment React mounts, and a message that arrives
+    // with no listener is dropped by VS Code. The registration used to sit at
+    // the end of this method, behind the session I/O and the ADO round-trip in
+    // restoreActiveWorkItemDetail() — so a fast webview lost its own requests
+    // and sat on the startup spinner until the slow path finished.
+    webviewView.webview.onDidReceiveMessage(
+      async (message: WebviewToExtensionMessage) => {
+        await this.handleWebviewMessage(message);
+      },
+      undefined,
+      []
+    );
+
+    this._htmlPostedAt = Date.now();
+    logger.perf(`chat(resolve): webview html posted in ${(performance.now() - resolveT0).toFixed(1)}ms`);
+
     // Task 2: migrate legacy history, send session list, restore active session
     // Wrap in try-catch so a migration/session error never breaks the webview.
     try {
@@ -2266,6 +2298,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     } catch (err) {
       logger.error('Chat: session init failed', err);
     }
+    logger.perf(`chat(resolve): conversation posted in ${(performance.now() - resolveT0).toFixed(1)}ms`);
 
     // The agentic loop may still be running from before the view was hidden,
     // waiting on a consent card. Re-post the pending request so the user can
@@ -2287,7 +2320,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     // Restore the active work item detail so the task panel is visible after
     // a webview refresh or tab switch. Re-fetch from ADO to get complete fields
     // (assignedTo, workItemType, etc.) that WorkItemContext alone lacks.
-    await this.restoreActiveWorkItemDetail();
+    // NOT awaited: it is an ADO round-trip, and the conversation is already on
+    // screen — it lands in the task panel a beat later via postMessage.
+    void this.restoreActiveWorkItemDetail();
 
     // Auto-refresh work items — only when dirty, view is active, and idle.
     // The timer checks every minute; the actual refresh fires only when all
@@ -2306,16 +2341,6 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
     // Check workspace state: empty dir, git init, AGENTS.md
     this.checkWorkspaceInit();
-
-    // Handle messages from webview
-    webviewView.webview.onDidReceiveMessage(
-      async (message: WebviewToExtensionMessage) => {
-        await this.handleWebviewMessage(message);
-      },
-      undefined,
-      []
-    );
-
   }
 
   private async handleWebviewMessage(message: WebviewToExtensionMessage): Promise<void> {
@@ -5895,6 +5920,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * restored tab behaves exactly like one the user just moved to the editor.
    */
   private attachEditorPanel(panel: vscode.WebviewPanel): void {
+    const htmlT0 = performance.now();
     panel.iconPath = vscode.Uri.joinPath(this._extensionUri, 'resources', 'activitybar-icon.svg');
 
     (panel.webview.options as any) = {
@@ -5904,6 +5930,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     };
 
     panel.webview.html = this._getHtmlForWebview(panel.webview);
+    // A restored editor tab is the surface a reloaded window shows, so it needs
+    // the same timeline anchor as resolveWebviewView() — without it the
+    // webview's marks arrive with no wall-clock origin to compare against.
+    this._htmlPostedAt = Date.now();
+    logger.perf(`chat(editor): webview html posted in ${(performance.now() - htmlT0).toFixed(1)}ms`);
 
     panel.webview.onDidReceiveMessage(async (message: WebviewToExtensionMessage) => {
       await this.handleWebviewMessage(message);

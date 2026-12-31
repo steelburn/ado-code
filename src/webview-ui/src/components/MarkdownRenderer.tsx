@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify'; // H-9 fix: import the sanitizer
 import { highlightCode } from '../utils/highlightCode';
-import { processMermaidInContainer } from '../utils/mermaid';
+import { renderMermaidBlocks } from '../utils/mermaidLazy';
 
 interface Props {
   content: string;
@@ -150,7 +150,7 @@ export function MarkdownRenderer({ content }: Props) {
       );
 
       ref.current.innerHTML = DOMPurify.sanitize(raw);
-      processMermaidInContainer(ref.current);
+      void renderMermaidBlocks(ref.current);
     }
   }, [content]);
 

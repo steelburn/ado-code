@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Tooltip } from './ui/Tooltip';
 import { Badge } from './ui/Badge';
-import { processMermaidInContainer } from '../utils/mermaid';
+import { renderMermaidBlocks } from '../utils/mermaidLazy';
 import type { ToolCallInfo, TraceEntry } from '../types';
 import {
   groupToolActivity,
@@ -298,7 +298,7 @@ const MarkdownWithCodeCopy: React.FC<{ content: string }> = ({ content }) => {
   // After render, attach copy buttons to code blocks
   useEffect(() => {
     if (!containerRef.current) return;
-    processMermaidInContainer(containerRef.current);
+    void renderMermaidBlocks(containerRef.current);
     const pres = containerRef.current.querySelectorAll('pre');
     pres.forEach((pre) => {
       // Skip if already in a mermaid container or already has a copy button

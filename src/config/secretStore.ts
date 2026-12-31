@@ -94,18 +94,27 @@ export class SecretCache {
       SECRET_KEYS.llmApiKey,
       ...orgNames.filter(name => typeof name === 'string' && name !== '').map(name => SECRET_KEYS.orgPat(name)),
     ];
-    const hydrated: string[] = [];
-    for (const key of keys) {
-      try {
-        const value = await this.storage.get(key);
-        if (typeof value === 'string' && value !== '') {
-          this.values.set(key, value);
-          hydrated.push(key);
+    // One round-trip per key, issued together: a keyring read is an IPC call to
+    // the main process, and hydration used to await them one after another on
+    // the activation path. Order is preserved in the returned key list.
+    const values = await Promise.all(
+      keys.map(async key => {
+        try {
+          const value = await this.storage.get(key);
+          return typeof value === 'string' && value !== '' ? value : undefined;
+        } catch {
+          // Keyring unavailable: leave the key unset, keep hydrating the rest.
+          return undefined;
         }
-      } catch {
-        // Keyring unavailable: leave the key unset, keep hydrating the rest.
+      }),
+    );
+    const hydrated: string[] = [];
+    values.forEach((value, i) => {
+      if (value !== undefined) {
+        this.values.set(keys[i], value);
+        hydrated.push(keys[i]);
       }
-    }
+    });
     return hydrated;
   }
 

@@ -21,8 +21,17 @@ import { defineHandlers, type HostContext } from './types';
 
 export function configHandlers(host: HostContext) {
   return defineHandlers({
+    // Startup telemetry from the webview — no state, no reply, one log line.
+    perfMark: async message => {
+      host.reportWebviewPerf(message.name, message.ms);
+    },
     getConfig: async _message => {
+      // The composer waits for this reply, so log when it arrived and how long
+      // answering took: the arrival offset separates queue lag outside the
+      // extension host from work this handler actually does.
+      const configT0 = performance.now();
       host.postConfig();
+      logger.perf(`chat(config): getConfig answered in ${(performance.now() - configT0).toFixed(1)}ms`);
       if (host._editorPanel) {
         host._view?.webview.postMessage({ type: 'chatMovedToEditor', inEditor: true });
       }

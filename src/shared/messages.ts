@@ -177,6 +177,10 @@ export type WebviewToExtensionMessage =
   // Row checkboxes are view state, not draft state: the webview reports them
   // and the host persists them so a reload restores the review selection.
   | { type: 'draftQueueSelection'; ids: string[] }
+  // Startup budget: the webview reports its own milestones (script parsed,
+  // first paint, composer ready) so `time to usable chat` is measurable from
+  // the ADO Code output channel. `ms` is milliseconds since navigation start.
+  | { type: 'perfMark'; name: string; ms: number }
   // enter.ne1.dev LLM portal (Setup Wizard + Configuration page)
   | EnterPortalRequestMessage;
 

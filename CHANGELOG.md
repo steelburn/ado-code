@@ -4,6 +4,68 @@ All notable changes to ADO Code will be documented in this file.
 
 ## [Unreleased]
 
+### Performance
+- **The composer no longer waits for the config message.** `App.tsx` returned a startup spinner until
+  `config` arrived, and `input-ready` is the `InputBar` mount effect — so a measured
+  `chat(config): getConfig answered in 1.3ms` still left the webview's own `config` mark at 905 ms
+  (~550 ms after the `bundle` mark) with `input-ready` in the same millisecond. The chat shell now
+  renders regardless — every `config` read in it is optional-chained — so the conversation and the
+  composer mount at the first paint and the organization/project/model selectors fill in when the
+  config message lands. The 3-second `startupSlow` recovery UI (retry the config request, What's
+  New, open the log, reload window) survives as a `startup-pending-banner` above the conversation
+  instead of replacing the whole view.
+  `src/test/suite/shared/startupPerfArtifacts.test.ts` asserts the shell is never gated on
+  `!config` and that no bare `config.x` access remains in it.
+- **The chat is usable about 1.5 seconds after its HTML is posted: conversation drawn, composer
+  accepting keystrokes.**
+  Measured in a launched Extension Development Host seeded with a copy of a real profile (20
+  sessions, 13.9 MB `workspaceState`, 3.1 MB / 24-file session mirror) and a cold webview code
+  cache: HTML posted 8.6 ms after the view resolved, the host's conversation post at 722.9 ms, then
+  in-webview `bundle` 651.7 ms, `first-paint` 733.3 ms, `input-ready` 1020.3 ms and `conversation`
+  1441.0 ms — **1484 ms** from HTML to a usable input box and **1756 ms** to the conversation
+  painted. With a warm cache the same marks read 1587 ms / 1177 ms.
+- **That budget starts at the HTML post, not at the reload.** A full window reload of the same
+  profile measured **9.3 s** and then **10.6 s** from extension-host process start to a typeable
+  composer, of which extension code is ~2.1 s (activation 1208.7 ms, webview script eval plus first
+  paint 341.9 ms, composer 563 ms). The rest is VS Code booting the host (3.5 s) and bringing up
+  the restored editor-tab webview (3.7 s between `chat(editor): webview html posted` and
+  `bundle`), where no extension code runs. More samples are needed before treating that bring-up
+  time as a fixed cost.
+- **Secret hydration no longer serializes the activation path.** `SecretCache.hydrate()` awaited
+  each `secrets.get()` in turn; it now issues them in parallel. Two consecutive reloads of the same
+  profile measured the secrets step at 1815.0 ms to 607.3 ms and the whole `activate()` body at
+  2003.6 ms to 1208.7 ms.
+- **The restored editor-tab chat is on the same timeline as the sidebar view.** `attachEditorPanel()`
+  posted its HTML without recording when, so every webview mark reported "-1ms after html". It now
+  sets the anchor and logs `chat(editor): webview html posted in Xms`; `activate()` logs an
+  `activate(step)` mark for module-eval offset, secrets and org migration, and the `getConfig`
+  handler logs `chat(config): getConfig answered in Xms`.
+- **Mermaid is no longer parsed at startup.** `src/webview-ui/src/utils/mermaidLazy.ts` puts the
+  library behind a dynamic `import()` guarded by the same ` ```mermaid ` predicate the renderer
+  uses, so the ~1 MB mermaid + d3 + roughjs graph is its own chunk and no longer blocks the first
+  paint of a conversation that contains no diagram. `MessageList`, `MarkdownRenderer` and
+  `TaskDetailPanel` now call `renderMermaidBlocks`.
+- **The webview's opening messages are no longer dropped.** `resolveWebviewView` registers
+  `webview.onDidReceiveMessage` before its first `await` — it used to be the last thing in the
+  method, after session I/O and an awaited `restoreActiveWorkItemDetail()` ADO round-trip — so a
+  fast webview's `getConfig` / `listSessions` went unhandled and the panel sat on the startup
+  spinner. `restoreActiveWorkItemDetail()` is now fire-and-forget.
+- **Startup is verifiable from the logs.** The webview reports one-shot `perfMark` milestones
+  (`bundle` synchronously at script evaluation, then `first-paint`, `config`, `conversation`,
+  `input-ready`, each after a double `requestAnimationFrame` so it marks a painted frame) and the
+  host logs them on one timeline with
+  its own marks: `chat(paint): input-ready 1020.3ms in webview, 1484ms after html` next to
+  `chat(resolve): conversation posted in 722.9ms`. Setting `ADO_CODE_LOG_FILE` mirrors the
+  **ADO Code** output channel to a file (`src/services/logger.ts`), which is what makes the timings
+  readable from an automated run. `src/test/suite/shared/startupPerfArtifacts.test.ts` guards the
+  whole chain (shared message type → webview sender → host handler → `reportWebviewPerf`) and the
+  lazy-mermaid imports below, so neither can be dropped silently.
+- **A window reload now leaves a timing trace on disk.** `logger.perf()` prefixes every startup
+  milestone with the offset since the extension host started and mirrors it to
+  `<globalStorage>/startup-perf.log` (the last 60 lines are kept, so a reload can be compared
+  against the one before) — the output channel alone is only readable inside the running window,
+  and the file sink needs `ADO_CODE_LOG_FILE` set before launch.
+
 ### Security
 - **An organization is an identity, not a label — no request or write can reach the wrong one.**
   The active organization is now an id, not the `organizations` entry’s display label: an entry
@@ -113,7 +175,7 @@ All notable changes to ADO Code will be documented in this file.
   gate now flags the retracted completion on its progress update, and the final message shows it
   first, with the post-review text below (`composeReviewTurnAnswer` in `src/llm/reviewGate.ts`).
   The retracted text goes through the same fence handling as any other visible answer — its
-  ```choice and delegation blocks are stripped rather than shown as raw JSON, and a choice it
+  `choice` and delegation blocks are stripped rather than shown as raw JSON, and a choice it
   offered is still surfaced as a card.
 - **The diff review now covers files a shell command wrote.** It only ever saw the paths an agent
   *file tool* named, so a turn that edited through `run_terminal_command` (this repo's CRLF files

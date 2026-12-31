@@ -73,19 +73,27 @@ function wireUnderstanding(services: Services): void {
     return result;
   });
 }
+/** performance.now() origin is the extension-host process start, so this is
+ *  the moment the host finished booting and reached our module. */
+const moduleLoadAt = performance.now();
+
 export async function activate(context: vscode.ExtensionContext) {
   logger.activate(context);
   const activationT0 = performance.now();
 
   // Credentials first: hydrate the secret store, then migrate legacy settings.
+  const secretsT0 = performance.now();
   const { cache: secretCache, adapter: secretAdapter } = await activateSecretStore(context);
+  logger.perf(`activate(step): secrets ${(performance.now() - secretsT0).toFixed(1)}ms, module eval reached at +${moduleLoadAt.toFixed(0)}ms`);
 
   // Organization identity, once per activation: give every entry an id and write
   // it back, re-key the per-org PATs from label to id, and turn the pre-id
   // workspace binding into the { orgId, project } pair. A binding that names an
   // organization the list no longer has is kept as-is so the user is TOLD it is
   // gone rather than silently re-pointed.
+  const migrateT0 = performance.now();
   await migrateActiveOrgBinding(context);
+  logger.perf(`activate(step): org migration ${(performance.now() - migrateT0).toFixed(1)}ms`);
 
   const extensionVersion = context.extension.packageJSON.version as string;
   beginChangelogAnnouncement(context, extensionVersion);
@@ -484,7 +492,7 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
   );
 
-  logger.info(`startup(activation): services ${servicesMs.toFixed(1)}ms, ready in ${(performance.now() - activationT0).toFixed(1)}ms`);
+  logger.perf(`startup(activation): services ${servicesMs.toFixed(1)}ms, ready in ${(performance.now() - activationT0).toFixed(1)}ms`);
 }
 
 /**

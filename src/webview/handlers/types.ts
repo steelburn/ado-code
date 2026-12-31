@@ -128,6 +128,7 @@ export const HOST_MEMBERS = [
   'toolInterrupt',
   'touchIdle',
   'updatePromptPause',
+  'reportWebviewPerf',
   'validateAdo',
   'wizardOpen',
   'workItemDrafts',

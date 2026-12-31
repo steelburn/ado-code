@@ -4,6 +4,7 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 import { TaskDetailPanel } from './components/TaskDetailPanel';
 import { MessageList, LiveTraceEntry, TraceEntry, TraceInput } from './components/MessageList';
 import { InputBar } from './components/InputBar';
+import { markStartupAfterPaint } from './utils/perfMark';
 import { StatusLine } from './components/StatusLine';
 import { DocumentationExportBar } from './components/DocumentationExportBar';
 import { deliverDocumentationExportPayload } from './export/documentationExport';
@@ -161,6 +162,12 @@ function App() {
   // spinner and no way out — after a couple of seconds we explain the wait and
   // offer retry, the host-independent What's New panel, the log and a reload.
   const [startupSlow, setStartupSlow] = useState(false);
+
+  // Startup budget marks (see utils/perfMark.ts). Painted, not committed: the
+  // user cannot type before the frame is on screen.
+  useEffect(() => { markStartupAfterPaint('first-paint'); }, []);
+  useEffect(() => { if (config) markStartupAfterPaint('config'); }, [config]);
+  useEffect(() => { if (messages.length > 0) markStartupAfterPaint('conversation'); }, [messages.length]);
   // Arm the watchdog only while there is no config to render. It MUST sit
   // with the other hooks: the render section below returns early for the
   // setup wizard, and a hook after that early return changes the hook count
@@ -1389,61 +1396,6 @@ function App() {
     );
   }
 
-  // Loading state before config arrives — a spinner, never a dead end.
-  if (!config) {
-    return (
-      <div className="app">
-        <div className="empty-state startup-pending">
-          <div className="loading-dots">
-            <span /><span /><span />
-          </div>
-          {startupSlow && (
-            <>
-              <p className="startup-pending-title">ADO Code is still starting…</p>
-              <p className="startup-pending-hint">
-                {error ??
-                  'The extension host has not sent its configuration yet. Retry, read what is new, check the log, or reload the window.'}
-              </p>
-              <div className="startup-pending-actions">
-                <button
-                  type="button"
-                  className="startup-pending-button"
-                  onClick={() => {
-                    setStartupSlow(false);
-                    vscode.postMessage({ type: 'getConfig' });
-                  }}
-                >
-                  Retry
-                </button>
-                <button
-                  type="button"
-                  className="startup-pending-button"
-                  onClick={() => vscode.postMessage({ type: 'showChangelog' })}
-                >
-                  Show What's New
-                </button>
-                <button
-                  type="button"
-                  className="startup-pending-button"
-                  onClick={() => vscode.postMessage({ type: 'openLog' })}
-                >
-                  Open Log
-                </button>
-                <button
-                  type="button"
-                  className="startup-pending-button"
-                  onClick={() => vscode.postMessage({ type: 'reloadWindow' })}
-                >
-                  Reload Window
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   // Configuration page
   if (showConfig && !chatMovedToEditorSurface) {
     return (
@@ -1497,6 +1449,53 @@ function App() {
 
   return (
     <div className="app chat-layout">
+      {/* Config is still in flight. The shell, the conversation and the composer are
+          already live — the composer is deliberately NOT gated on config, so typing
+          works from the first paint. This is only the recovery UI, shown once the
+          startup watchdog trips (STARTUP_SLOW_MS without a config message). */}
+      {!config && startupSlow && (
+        <div className="startup-pending startup-pending-banner">
+          <div className="startup-pending-title">ADO Code is still starting…</div>
+          <div className="startup-pending-hint">
+            {error ??
+              'The extension host has not sent its configuration yet. Retry, read what is new, check the log, or reload the window.'}
+          </div>
+          <div className="startup-pending-actions">
+            <button
+              type="button"
+              className="startup-pending-button"
+              onClick={() => {
+                setStartupSlow(false);
+                vscode.postMessage({ type: 'getConfig' });
+              }}
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              className="startup-pending-button"
+              onClick={() => vscode.postMessage({ type: 'showChangelog' })}
+            >
+              Show What's New
+            </button>
+            <button
+              type="button"
+              className="startup-pending-button"
+              onClick={() => vscode.postMessage({ type: 'openLog' })}
+            >
+              Open Log
+            </button>
+            <button
+              type="button"
+              className="startup-pending-button"
+              onClick={() => vscode.postMessage({ type: 'reloadWindow' })}
+            >
+              Reload Window
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Task detail panel (collapsible) */}
       {detail && (
         <TaskDetailPanel
@@ -1511,7 +1510,7 @@ function App() {
           so keep nudging until it's set up (banner reappears on reload / after
           closing Configuration if still skipped; dismissed only for this page
           session via the ✕ button). */}
-      {config.configured && !(config.adoConnectionConfigured ?? config.adoConfigured) && !adoReminderDismissed && (
+      {config?.configured && !(config?.adoConnectionConfigured ?? config?.adoConfigured) && !adoReminderDismissed && (
         <div className="ado-not-configured-banner">
           <span className="ado-not-configured-text">
             <strong>Azure DevOps isn't configured</strong> — work items, ADO task tracking, branches, and pull requests are disabled.
@@ -1551,14 +1550,14 @@ function App() {
           onDeleteAll={handleDeleteAllSessions}
         />
         <OrgSwitcher
-          orgs={config.adoOrganizations ?? []}
-          currentId={config.adoOrganizationId ?? ''}
-          currentName={config.adoOrganization}
+          orgs={config?.adoOrganizations ?? []}
+          currentId={config?.adoOrganizationId ?? ''}
+          currentName={config?.adoOrganization ?? ''}
           onSwitch={orgId => vscode.postMessage({ type: 'useOrganization', organizationId: orgId })}
         />
         <ProjectSwitcher
           projects={projects}
-          current={config.adoProject}
+          current={config?.adoProject ?? ''}
           loading={projectsLoading}
           onSwitch={handleSwitchProject}
           onRefresh={handleFetchProjects}
@@ -1742,12 +1741,12 @@ function App() {
           // still calling tools, which flipped this button back to "Send".
           isBusy ? mode : ''
         }
-        canAttachImages={config.modelCapabilities?.vision ?? true}
+        canAttachImages={config?.modelCapabilities?.vision ?? true}
         attachedFiles={attachedFiles}
         onRemoveAttachedFile={(index) => setAttachedFiles(prev => prev.filter((_, i) => i !== index))}
         microservices={config?.microservices === true}
       />
-      {config.configured && config.modelCapabilities && !config.modelCapabilities.tools && (
+      {config?.configured && config?.modelCapabilities && !config.modelCapabilities.tools && (
         <div className="model-capability-warning" title="Tool calling unavailable for the active model">
           ⚠ <strong>{config.llmModel}</strong> doesn't support tool calling — Chat/Plan/Act run as plain chat (no tools, no file edits, no delegation).
         </div>
