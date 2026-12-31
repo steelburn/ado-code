@@ -115,6 +115,12 @@ All notable changes to ADO Code will be documented in this file.
   render, and no remote `img-src` origins.
 
 ### Added
+- **The status-bar token counter now shows the turn's iteration progress** (`Turns: 3/100`) beside
+  the token count. `runAgenticChat` emits `{ iteration, maxIterations }` once per model round-trip —
+  before the request, so the count advances while the model is still thinking — and the host renders
+  it from that progress callback, so it also tracks a turn whose session is not on screen. The budget
+  is `adoCode.act.toolBudget` (`actMaxIterations`), the same limit that ends the loop, and the
+  tooltip spells out both numbers.
 - **CI on every push and pull request** (`.github/workflows/ci.yml`): typecheck + lint (with a
   self-test asserting that one new warning fails the job), unit tests, webview-bundle freshness,
   and a Windows `.vsix` package + smoke run, alongside the existing version-drift gate.

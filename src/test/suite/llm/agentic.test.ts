@@ -378,7 +378,15 @@ suite('AnthropicProvider chatWithTools', () => {
     // the host renders falsy updates as thinking and relies on the final one
     // arriving with the whole answer exactly once. Lock the contract down.
     const finals: boolean[] = [];
+    // Turn counter for the status bar: one tick per model round-trip, each
+    // carrying the budget it counts against.
+    const iterations: number[] = [];
+    const budgets: number[] = [];
     await runAgenticChat(client, stubExecutor(), [{ role: 'user', content: 'go' }], undefined, 8, (u) => {
+      if (u.iteration !== undefined) {
+        iterations.push(u.iteration);
+        budgets.push(u.maxIterations ?? -1);
+      }
       if (u.tool) updates.push(`tool:${u.tool.name}`);
       else if (u.text) {
         updates.push(`text:${u.text}`);
@@ -393,6 +401,8 @@ suite('AnthropicProvider chatWithTools', () => {
       [false, true],
       'pre-tool text is non-final and the terminal answer is final — the host posts only the latter as the reply'
     );
+    assert.deepStrictEqual(iterations, [1, 2], 'one turn tick per model round-trip');
+    assert.deepStrictEqual(budgets, [8, 8], 'each tick carries the turn iteration budget');
   });
 });
 

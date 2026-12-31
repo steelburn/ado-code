@@ -421,6 +421,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private static readonly IDLE_THRESHOLD_MS = 5 * 60 * 1000;
   // Task 4.1: token usage status bar — wired via setTokenStatusBar from extension.ts
   private tokenStatusBar?: vscode.StatusBarItem;
+  // Turn progress rendered next to the token count: model round-trips used in
+  // the in-flight (or most recent) turn, against the act.toolBudget budget.
+  // Undefined until the first turn starts, so the bar shows only tokens before.
+  private turnIteration?: { used: number; max: number };
+  // Last token count handed to renderTokenStatus, so the bar can be re-rendered
+  // for a turn counter update without recomputing the heuristic.
+  private lastTokenUsed = 0;
   // Working indicator: status-bar spinner shown while the LLM turn or any
   // agent run is in flight — visible even when the chat view is hidden.
   private workingBar?: vscode.StatusBarItem;
@@ -5068,12 +5075,19 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   /** Render the token status bar for a given `used` count. */
   private renderTokenStatus(used: number): void {
     if (!this.tokenStatusBar) return;
+    this.lastTokenUsed = used;
     const model = llmConfigFromSettings(this.executor?.mode).model;
     const maxTokens = estimateContextWindow({ apiModelId: model }, this.lastModelInfos);
     const remaining = Math.max(0, maxTokens - used);
     const percentage = Math.min(100, Math.round((used / maxTokens) * 100));
-    this.tokenStatusBar.text = `$(pulse) Tokens: ${used.toLocaleString()}/${maxTokens.toLocaleString()}`;
-    this.tokenStatusBar.tooltip = `Token usage: ${used.toLocaleString()} used, ${remaining.toLocaleString()} remaining (${percentage}%)`;
+    const turns = this.turnIteration
+      ? `  $(list-ordered) Turns: ${this.turnIteration.used}/${this.turnIteration.max}`
+      : '';
+    this.tokenStatusBar.text = `$(pulse) Tokens: ${used.toLocaleString()}/${maxTokens.toLocaleString()}${turns}`;
+    const turnTip = this.turnIteration
+      ? ` • Agent iterations this turn: ${this.turnIteration.used} of ${this.turnIteration.max}`
+      : '';
+    this.tokenStatusBar.tooltip = `Token usage: ${used.toLocaleString()} used, ${remaining.toLocaleString()} remaining (${percentage}%)${turnTip}`;
   }
 
   /**
@@ -5306,6 +5320,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     // Iteration budget: caps the agentic tool loop's model round-trips
     // for this turn (one iteration may run a batch of parallel tool calls).
     const maxIterations = getSettings().actMaxIterations;
+    // Reset the status-bar turn counter; the agentic loop's progress callbacks
+    // bump it once per model round-trip below.
+    this.turnIteration = { used: 0, max: maxIterations };
+    this.renderTokenStatus(this.lastTokenUsed);
     // A session created by this turn is named from the message text (image-only
     // sends fall back to a generic seed).
     const sessionSeed = typeof llmContent === 'string' ? llmContent : messageText(llmContent);
@@ -5455,6 +5473,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         // Checkpoint even when the turn is not on screen — a session switch must
         // not cost the running turn its progress.
         checkpointTurn(update);
+        // Status-bar turn counter — host-side, so it also tracks a turn whose
+        // session is not the one on screen.
+        if (update.iteration !== undefined) {
+          this.turnIteration = { used: update.iteration, max: update.maxIterations ?? maxIterations };
+          this.renderTokenStatus(this.lastTokenUsed);
+        }
         // The turn was stopped/switched away — never post its progress into a
         // session that isn't its own (late chunks from an aborted loop).
         if (!isTurnVisible(turnSessionId, this.getActiveSessionId())) return;

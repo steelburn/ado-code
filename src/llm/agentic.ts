@@ -411,6 +411,11 @@ export interface AgenticProgressUpdate {
   tool?: { id: string; name: string; args: Record<string, any> };
   /** A previously-started tool finished — hosts flip its card to completed. */
   toolResult?: { id: string; name: string; content: string };
+  /** Model round-trip (iteration) that just started, 1-based. Emitted once per
+   *  iteration so a host can show turn progress (e.g. "Turns: 3/100"). */
+  iteration?: number;
+  /** The turn's iteration budget that `iteration` above counts against. */
+  maxIterations?: number;
 }
 
 /**
@@ -716,6 +721,9 @@ export async function runAgenticChat(
     // still cost the turn a request, and `signals.iterations` is what the outcome
     // counters and the subagent report read.
     signals.iterations++;
+    // Live turn counter: emitted BEFORE the round-trip so a host (the status
+    // bar) shows the turn's progress while the model is still thinking.
+    onProgress?.({ iteration: signals.iterations, maxIterations });
     // Steering: user messages typed while this run was in flight are drained
     // at the top of every iteration and appended as a `user` turn, so the
     // model sees them on its NEXT round-trip. This deliberately does NOT abort
