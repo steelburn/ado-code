@@ -2,7 +2,7 @@
 
 All notable changes to ADO Code will be documented in this file.
 
-## [Unreleased]
+## [0.8.15] - 2026-12-31
 
 ### Performance
 - **The composer no longer waits for the config message.** `App.tsx` returned a startup spinner until
