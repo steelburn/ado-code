@@ -4,6 +4,8 @@ All notable changes to ADO Code will be documented in this file.
 
 ## [Unreleased]
 
+## [0.8.16] - 2027-01-02
+
 ### Fixed
 - **The webview is reachable by keyboard.** One `:focus-visible` rule in `app.css` is the focus
   indicator now, replacing the 14 blanket `outline: none` resets in `app.css` and `drafts.css` that
