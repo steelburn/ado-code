@@ -1,4 +1,5 @@
 import React from 'react';
+import { Icon } from '../ui/Icon';
 import { WizardState, PROJECT_TEMPLATES } from './types';
 
 interface Props {
@@ -38,7 +39,7 @@ export function StepReview({ state, template, missingDependencies = [], installs
         <h4 className="wizard-review-heading">Template</h4>
         <div className="wizard-review-row">
           <span className="wizard-review-label">Type:</span>
-          <span className="wizard-review-value">{template.icon} {template.name}</span>
+          <span className="wizard-review-value"><Icon name={template.icon} size={12} /> {template.name}</span>
         </div>
         {Object.entries(state.templateOptions).length > 0 && (
           <div className="wizard-review-row">

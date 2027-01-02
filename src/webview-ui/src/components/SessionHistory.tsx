@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { Icon } from './ui/Icon';
 
 interface Session {
   id: string;
@@ -104,7 +105,7 @@ export function SessionHistory({
         onClick={() => setOpen(!open)}
         title="Session history"
       >
-        <span className="session-history-icon">🕐</span>
+        <span className="session-history-icon"><Icon name="clock" size={12} /></span>
         <span className="session-history-label">
           {activeSession?.name || 'Session'}
         </span>
@@ -209,7 +210,7 @@ export function SessionHistory({
                   setOpen(false);
                 }}
               >
-                🗑️ Delete All Sessions
+                <Icon name="trash" size={12} /> Delete All Sessions
               </button>
             </>
           )}

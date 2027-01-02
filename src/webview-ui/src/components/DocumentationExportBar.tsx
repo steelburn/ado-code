@@ -64,7 +64,7 @@ export function DocumentationExportBar({
     <div className="doc-export">
       <div className="doc-export__head">
         <span className="doc-export__title" title={projectPath}>
-          📘 {projectName} — documentation
+          {projectName} — documentation
         </span>
         <button type="button" className="doc-export__close" title="Dismiss" onClick={onDismiss}>
           ×

@@ -125,7 +125,7 @@ suite('WorkItemsTreeProvider assignment icons', () => {
     return new Map(rootsOf(provider).map(n => [n.workItemId, n]));
   }
 
-  test('color-codes items as mine / others / unassigned after setCurrentUser', () => {
+  test('marks items as mine / others / unassigned by icon shape and colour', () => {
     const provider = new WorkItemsTreeProvider();
     provider.setCurrentUser('Jane Doe');
     provider.refresh([
@@ -134,8 +134,9 @@ suite('WorkItemsTreeProvider assignment icons', () => {
       { id: 3, title: 'Nobody task', state: 'New', assignedTo: '', workItemType: 'User Story', isContext: false },
     ]);
     const nodes = byId(provider);
-    assert.deepStrictEqual(iconOf(nodes.get(1)!), { id: 'account', color: 'charts.blue' }, 'assigned to me = blue person');
-    assert.deepStrictEqual(iconOf(nodes.get(2)!), { id: 'account', color: 'charts.orange' }, 'assigned to others = orange person');
+    // 'me' and 'other' must differ in shape, not just colour (WCAG 1.4.1).
+    assert.deepStrictEqual(iconOf(nodes.get(1)!), { id: 'pass-filled', color: 'charts.blue' }, 'assigned to me = blue check');
+    assert.deepStrictEqual(iconOf(nodes.get(2)!), { id: 'person', color: 'charts.orange' }, 'assigned to others = orange person');
     assert.deepStrictEqual(iconOf(nodes.get(3)!), { id: 'circle-outline', color: 'charts.grey' }, 'unassigned = grey empty circle');
   });
 

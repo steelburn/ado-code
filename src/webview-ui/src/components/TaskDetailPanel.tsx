@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { Icon } from './ui/Icon';
 import DOMPurify from 'dompurify';
 import { renderMermaidBlocks } from '../utils/mermaidLazy';
 
@@ -135,8 +136,8 @@ export function TaskDetailPanel({ detail, onClarify, onCheckReplies, onClose }: 
             <span>{detail.workItemType}</span>
             {detail.assignedTo && <span>→ {detail.assignedTo}</span>}
             {detail.creator && <span>by {detail.creator}</span>}
-            {detail.areaPath && <span>📁 {detail.areaPath}</span>}
-            {detail.iterationPath && <span>📅 {detail.iterationPath}</span>}
+            {detail.areaPath && <span><Icon name="folder" size={12} /> {detail.areaPath}</span>}
+            {detail.iterationPath && <span><Icon name="calendar" size={12} /> {detail.iterationPath}</span>}
           </div>
 
           {detail.description && (

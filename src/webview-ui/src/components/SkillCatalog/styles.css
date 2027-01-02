@@ -109,7 +109,6 @@
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border);
   border-radius: 6px;
-  outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
@@ -442,6 +441,23 @@
 .skill-card-info {
   flex: 1;
   min-width: 0;
+}
+
+/* The card opens on click anywhere, but the keyboard path is a real button
+   around the name — a div with role="button" would swallow the toggle and
+   install button nested inside it. */
+.skill-card-name-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.skill-card-name-btn:hover {
+  text-decoration: underline;
 }
 
 .skill-card-name {

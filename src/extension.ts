@@ -362,10 +362,11 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.StatusBarAlignment.Right,
     100
   );
-  tokenStatusBar.text = '$(pulse) Tokens: —';
+  // No placeholder text and no .show() here: the item appears once the chat
+  // provider has an actual count, instead of advertising "Tokens: —" from
+  // the moment VS Code starts.
   tokenStatusBar.tooltip = 'Token usage in current conversation';
   tokenStatusBar.command = 'adoCode.showTokenUsage';
-  tokenStatusBar.show();
   context.subscriptions.push(tokenStatusBar);
   // Wire to the chat provider so it can update after each LLM turn
   chatProvider.setTokenStatusBar(tokenStatusBar);
@@ -386,13 +387,22 @@ export async function activate(context: vscode.ExtensionContext) {
   // Task 17: status-bar branch indicator
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusBar.command = 'adoCode.refreshWorkItems';
-  statusBar.tooltip = 'ADO Code: current task branch';
-  statusBar.show();
+  // No .show() and no "(no repo)" placeholder up front: updateBranchStatus()
+  // shows the item only once there is a branch to report. The tooltip names
+  // the click target instead of claiming a "task branch".
 
   // Update it whenever the git branch changes (poll on window focus + workspace events)
   async function updateBranchStatus(): Promise<void> {
     const branch = await services.git.getCurrentBranch();
-    statusBar.text = branch ? `$(git-branch) ${branch}` : '$(git-branch) (no repo)';
+    if (!branch) {
+      // Nothing to report — a "(no repo)" badge is noise, not information.
+      statusBar.hide();
+      return;
+    }
+    statusBar.text = `$(git-branch) ${branch}`;
+    statusBar.tooltip =
+      `ADO Code: git branch used for task runs (feature/ADO-<id>)\n${branch}\nClick to refresh the work item list`;
+    statusBar.show();
   }
 
   context.subscriptions.push(

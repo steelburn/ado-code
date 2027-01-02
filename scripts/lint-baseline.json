@@ -6,7 +6,7 @@
       "webview": 41
     },
     "@typescript-eslint/no-unused-vars": {
-      "webview": 11
+      "webview": 10
     }
   }
 }

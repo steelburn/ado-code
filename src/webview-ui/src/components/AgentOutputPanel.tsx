@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { Icon } from './ui/Icon';
 
 interface AgentRun {
   id: string;
@@ -81,7 +82,7 @@ export function AgentOutputPanel({ run, output, loading, onDismiss, onOpenInEdit
     <div className="agent-output-panel">
       <div className="agent-output-header" onClick={() => setExpanded(!expanded)}>
         <span className={`task-detail-chevron ${expanded ? 'open' : ''}`}>▶</span>
-        <span className="agent-output-icon">🤖</span>
+        <span className="agent-output-icon"><Icon name="robot" size={16} /></span>
         <span className="agent-output-agent">{run.agent}</span>
         <span
           className="agent-output-status"

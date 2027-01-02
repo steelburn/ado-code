@@ -176,7 +176,6 @@
 .wizard-input:focus,
 .wizard-select:focus {
   border-color: var(--vscode-focusBorder);
-  outline: none;
 }
 
 .wizard-hint {

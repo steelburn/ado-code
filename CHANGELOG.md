@@ -2,6 +2,74 @@
 
 All notable changes to ADO Code will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **The webview is reachable by keyboard.** One `:focus-visible` rule in `app.css` is the focus
+  indicator now, replacing the 14 blanket `outline: none` resets in `app.css` and `drafts.css` that
+  left every `.btn`, the chat composer, the kebab items and the session-history buttons with none at
+  all (WCAG 2.4.7). The composer draws its ring from `.input-container:focus-within`, the hover-only
+  session-delete button is revealed by `.session-history-item:focus-within`, and `Button.tsx` no
+  longer clears its outline inline. Four more resets in the wizard, the skill catalog and the
+  settings inputs kept undoing the ring; the settings tag box had no focus cue of its own.
+- **The mode switch is a radio group, not four spans.** Chat / Plan / Act / YOLO was four
+  `<span onClick>` elements — unreachable by keyboard, with the undocumented `/mode` command as the
+  only alternative. `InputBar.tsx` now renders `role="radiogroup"` with one `role="radio"` button
+  per mode, `aria-checked`, a roving `tabIndex` and ArrowLeft/ArrowRight handling. The active pill
+  also lost its contrast failure: white on `--vscode-focusBorder` measured 3.4:1 on Dark+ and Light+
+  and about 2:1 on High Contrast Light at 0.7em, so it uses `--vscode-button-background` and
+  `--vscode-button-foreground`.
+- **A streaming answer is announced rather than silent.** The message list is a `role="log"` region
+  with `aria-live="polite"` and `aria-relevant="additions text"` — the conversation had no live
+  region at all. Actions with no visible result (copy a code block, save, delete) go through
+  `announce()` in the new `utils/announce.ts`: one shared visually-hidden `role="status"` region,
+  cleared before each write so a repeated message is not swallowed.
+- **Clearing the chat history asks in the shared dialog.** That confirmation was a hand-rolled
+  `.confirm-overlay` div with no `role="dialog"`, no `aria-modal`, no focus trap and no Escape
+  handler, next to a `Dialog.tsx` that implemented all of it. The overlay and its CSS are gone and
+  the action uses `Dialog`; `Dialog` itself gained `aria-modal`/`aria-labelledby`, moves focus in on
+  open, traps Tab and restores focus to the trigger on close.
+- **The work-item tree no longer says "assigned" in colour alone** (WCAG 1.4.1). "Me" and "other"
+  both used the `account` codicon and differed only by blue against orange; they are `pass-filled`
+  and `person` now, so the distinction survives a colour-vision deficiency, a high-contrast theme and
+  a screen reader.
+- **The kebab menu behaves like a menu.** The trigger advertises `aria-haspopup="menu"` and
+  `aria-expanded` and has an accessible name — it was just `⋯`. The panel is `role="menu"` with
+  `menuitem` and `separator` children, Escape closes it and returns focus to the trigger,
+  ArrowUp/ArrowDown/Home/End move a roving focus, and Tab closes the menu instead of orphaning it.
+- **Tooltips describe their trigger and wrap.** `Tooltip.tsx` links its bubble to the trigger with
+  `aria-describedby`, and drops `white-space: nowrap` next to `max-width: 300px` in favour of
+  `white-space: normal`, so a long hint wraps inside the bubble instead of spilling out of it.
+- **The attachment-chip remove button is a real target.** It was 12×12 px — under the 24×24 minimum
+  of WCAG 2.2 SC 2.5.8 — and had no accessible name. Both chips now put a 16px glyph inside a 24×24
+  hit area with an `aria-label`.
+- **Steer / Queue shows up only when there is something to steer.** The row sat above the composer
+  permanently, including when nothing was running, in a sidebar that is already narrow. It renders
+  only while busy or with a queued message, its options are a `radiogroup` with `aria-checked`
+  instead of a `title`-only hover hint, and the queued-message and delegation dismiss buttons gained
+  labels and 24×24 targets.
+
+### Changed
+- **Icons are inline SVG rather than emoji.** `⚙ ↻ ≡ 🗑️ 🎚️ ↗️ ⚠ 📎` were the icon set: emoji ignore the
+  high-contrast theme colours, render differently per platform, and are read out literally by screen
+  readers. The new `ui/Icon.tsx` is 60 16×16 glyphs stroked in `currentColor`, named by the JSX-free
+  `ui/iconNames.ts` and `aria-hidden` unless given a `label`; the three duplicated emoji maps in the
+  skill catalog collapse into `SkillCatalog/categoryIcons.ts`. Two incidental fixes came with it —
+  the skill card's name is a real `<button>` (it was a `role="button"` div wrapping the toggle and
+  install buttons) and the catalog import spinner actually spins (it rendered `↻` either way).
+- **The status bar speaks only when it has something to say.** Its items appeared at activation with
+  placeholders (`Tokens: —`), the branch item duplicated VS Code's own git branch indicator and
+  described itself as the "current task branch" while showing the current git branch, and the MCP
+  item said `1 server(s) connected`. The placeholders are gone, the tooltip names the branch
+  convention it actually follows, the token bar stays hidden while the chat is empty, and the count
+  is pluralised.
+- **Colours and shadows follow the theme.** The running-session badge (`#3fb950`/`#d29922` with a
+  hardcoded green or amber tint), the approve and reject button text, the `box-shadow` scrims and the
+  selected template row now use `--vscode-testing-iconPassed`,
+  `--vscode-editorWarning-foreground`, `--vscode-button-foreground`, `--vscode-widget-shadow` and a
+  `color-mix` over `--vscode-focusBorder` instead of literal dark-theme values. `app.css` also
+  honours `prefers-reduced-motion: reduce` for its animations and transitions.
+
 ## [0.8.15] - 2026-12-31
 
 ### Performance

@@ -5076,6 +5076,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private renderTokenStatus(used: number): void {
     if (!this.tokenStatusBar) return;
     this.lastTokenUsed = used;
+    // Nothing to report in an empty chat: stay hidden instead of advertising
+    // the system prompt's size before the user has sent anything.
+    if (this.conversation.length === 0) {
+      this.tokenStatusBar.hide();
+      return;
+    }
+    this.tokenStatusBar.show();
     const model = llmConfigFromSettings(this.executor?.mode).model;
     const maxTokens = estimateContextWindow({ apiModelId: model }, this.lastModelInfos);
     const remaining = Math.max(0, maxTokens - used);

@@ -1,4 +1,5 @@
 import { architectureOption } from '../../../../shared/architectureStyles';
+import type { IconName } from '../ui/iconNames';
 import { TEST_AUTOMATION_OPTIONS } from '../../../../shared/testAutomationSuite';
 import { monorepoStackOption } from '../../../../shared/monorepoStacks';
 
@@ -6,7 +7,7 @@ export interface ProjectTemplate {
   id: string;
   name: string;
   description: string;
-  icon: string;
+  icon: IconName;
   category: 'frontend' | 'backend' | 'fullstack' | 'cli' | 'library' | 'documentation' | 'mobile' | 'monorepo' | 'testing';
   options: TemplateOption[];
 }
@@ -76,7 +77,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'node-ts',
     name: 'Node.js (TypeScript)',
     description: 'TypeScript project with optional ESLint, Prettier, and testing setup',
-    icon: '📦',
+    icon: 'cube',
     category: 'backend',
     options: [
       architectureOption(),
@@ -91,7 +92,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'node-js',
     name: 'Node.js (JavaScript)',
     description: 'JavaScript project with optional ESLint and testing',
-    icon: '📦',
+    icon: 'cube',
     category: 'backend',
     options: [
       { id: 'docker', label: 'Containerize with Docker', type: 'boolean', default: true, description: 'Dockerfile, .dockerignore and docker-compose.yml so the project runs with `docker compose up`' },
@@ -105,7 +106,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'python',
     name: 'Python',
     description: 'Python project with pyproject.toml and optional virtual env setup',
-    icon: '🐍',
+    icon: 'code',
     category: 'backend',
     options: [
       { id: 'docker', label: 'Containerize with Docker', type: 'boolean', default: true, description: 'Dockerfile, .dockerignore and docker-compose.yml so the project runs with `docker compose up`' },
@@ -120,7 +121,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'react-ts',
     name: 'React (TypeScript)',
     description: 'React app with TypeScript, Vite, and optional Tailwind CSS',
-    icon: '⚛️',
+    icon: 'atom',
     category: 'frontend',
     options: [
       { id: 'docker', label: 'Containerize with Docker', type: 'boolean', default: true, description: 'Dockerfile, .dockerignore and docker-compose.yml so the project runs with `docker compose up`' },
@@ -133,7 +134,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'nextjs',
     name: 'Next.js',
     description: 'Full-stack React framework with SSR/SSG',
-    icon: '▲',
+    icon: 'triangle',
     category: 'fullstack',
     options: [
       { id: 'docker', label: 'Containerize with Docker', type: 'boolean', default: true, description: 'Dockerfile, .dockerignore and docker-compose.yml so the project runs with `docker compose up`' },
@@ -146,7 +147,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'php-laravel',
     name: 'PHP (Laravel)',
     description: 'Laravel 11 project with basic structure',
-    icon: '🐘',
+    icon: 'code',
     category: 'backend',
     options: [
       { id: 'docker', label: 'Containerize with Docker', type: 'boolean', default: true, description: 'Dockerfile, .dockerignore and docker-compose.yml so the project runs with `docker compose up`' },
@@ -160,7 +161,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'dotnet-webapi',
     name: '.NET (C# Web API)',
     description: 'ASP.NET Core Web API project',
-    icon: '🔷',
+    icon: 'diamond',
     category: 'backend',
     options: [
       architectureOption(),
@@ -173,7 +174,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'dotnet-console',
     name: '.NET (C# Console)',
     description: '.NET console application',
-    icon: '🔷',
+    icon: 'diamond',
     category: 'cli',
     options: [
       { id: 'docker', label: 'Containerize with Docker', type: 'boolean', default: true, description: 'Dockerfile, .dockerignore and docker-compose.yml so the project runs with `docker compose up`' },],
@@ -182,7 +183,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'react-native',
     name: 'React Native (Expo)',
     description: 'Cross-platform iOS/Android app with Expo',
-    icon: '📱',
+    icon: 'device',
     category: 'mobile',
     options: [
       { id: 'expo', label: 'Expo managed workflow', type: 'boolean', default: true, description: 'Expo Router + EAS layout; disable for a bare React Native CLI app' },
@@ -197,7 +198,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'flutter',
     name: 'Flutter (Dart)',
     description: 'Cross-platform iOS/Android app with Flutter',
-    icon: '🐦',
+    icon: 'device',
     category: 'mobile',
     options: [
       { id: 'android', label: 'Android target', type: 'boolean', default: true },
@@ -212,7 +213,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'dotnet-maui',
     name: '.NET MAUI (C# Mobile)',
     description: '.NET MAUI app for Android, iOS and desktop',
-    icon: '📲',
+    icon: 'device',
     category: 'mobile',
     options: [
       { id: 'android', label: 'Android target', type: 'boolean', default: true },
@@ -226,7 +227,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'monorepo-microservices',
     name: 'Monorepo (Microservices)',
     description: 'Microservices monorepo for Node.js, .NET, Laravel or Python — shared packages, one folder per service, Docker Compose',
-    icon: '🧩',
+    icon: 'grid',
     category: 'monorepo',
     options: [
       monorepoStackOption(),
@@ -244,7 +245,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'empty',
     name: 'Empty Project',
     description: 'Start with just a README and .gitignore',
-    icon: '📄',
+    icon: 'file',
     category: 'library',
     options: [
       { id: 'readme', label: 'Add README.md', type: 'boolean', default: true },
@@ -256,7 +257,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'doc-ba',
     name: 'Business Analysis',
     description: 'Requirements, process, stakeholder and traceability documentation for business analysts',
-    icon: '📊',
+    icon: 'chart',
     category: 'documentation',
     options: [
       { id: 'governance', label: 'Governance framework', type: 'select', default: 'Standard', options: ['Standard', 'KRiSA (Government)'], description: 'KRiSA adds the compliance matrix, document control and security evidence' },
@@ -278,7 +279,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'doc-writer',
     name: 'IT Documentation',
     description: 'Design, user, operations and API documentation for technical writers',
-    icon: '📘',
+    icon: 'book',
     category: 'documentation',
     options: [
       { id: 'governance', label: 'Governance framework', type: 'select', default: 'Standard', options: ['Standard', 'KRiSA (Government)'], description: 'KRiSA adds configuration management and the compliance matrix' },
@@ -301,7 +302,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'doc-tester',
     name: 'Test & UAT',
     description: 'Test plan, cases, evidence register, defects and UAT sign-off for testers',
-    icon: '🧪',
+    icon: 'flask',
     category: 'documentation',
     options: [
       { id: 'governance', label: 'Governance framework', type: 'select', default: 'Standard', options: ['Standard', 'KRiSA (Government)'], description: 'KRiSA adds the security test report and forces the evidence register' },
@@ -326,7 +327,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
     id: 'test-automation',
     name: 'Test Automation Suite',
     description: 'Runnable Playwright + Vitest + k6 suite with reporting and optional CI',
-    icon: '🤖',
+    icon: 'robot',
     category: 'testing',
     options: [...TEST_AUTOMATION_OPTIONS],
   },

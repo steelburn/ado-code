@@ -66,7 +66,8 @@ export const Button: React.FC<ButtonProps> = ({
 				alignItems: "center",
 				justifyContent: "center",
 				gap: 6,
-				outline: "none",
+				// No inline outline reset — the stylesheet :focus-visible rule
+				// paints the keyboard focus ring (WCAG 2.4.7).
 				transition: "opacity 0.15s, background 0.15s",
 				whiteSpace: "nowrap",
 				...style,
