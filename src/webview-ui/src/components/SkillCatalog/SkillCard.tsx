@@ -2,6 +2,8 @@
 
 import React from 'react';
 import { Skill } from '../../types';
+import { Icon } from '../ui/Icon';
+import { categoryIcon, iconForEmoji } from './categoryIcons';
 
 interface Props {
   skill: Skill;
@@ -10,37 +12,9 @@ interface Props {
   onToggle: (skillId: string, enabled: boolean) => void;
 }
 
-const CATEGORY_ICONS: Record<string, string> = {
-  'code-review': '🔍',
-  'documentation': '📝',
-  'testing': '🧪',
-  'refactoring': '♻️',
-  'security': '🔒',
-  'performance': '⚡',
-  'accessibility': '♿',
-  'deployment': '🚀',
-  'database': '🗄️',
-  'custom': '🧩',
-  'motion': '🎬',
-  'systems': '🧱',
-  'visual': '🎨',
-  'interaction': '👆',
-  'craft': '✨',
-  'taste': '🎯',
-  'typography': '🔤',
-  'color': '🌈',
-  '3d': '🧊',
-  'frontend': '🌐',
-  'architecture': '🏗️',
-  'debugging': '🐛',
-  'code-quality': '✅',
-  'tooling': '🔧',
-  'video': '🎬',
-  'frameworks': '📦',
-};
-
 export function SkillCard({ skill, onSelect, onInstall, onToggle }: Props) {
-  const catIcon = CATEGORY_ICONS[skill.category] || '✦';
+  const catIcon = categoryIcon(skill.category);
+  const skillIcon = iconForEmoji(skill.icon) ?? catIcon;
 
   return (
     <div
@@ -53,9 +27,17 @@ export function SkillCard({ skill, onSelect, onInstall, onToggle }: Props) {
       <div className="skill-card-body">
         {/* Header row: icon + info + action */}
         <div className="skill-card-header">
-          <span className="skill-card-icon">{skill.icon}</span>
+          <span className="skill-card-icon"><Icon name={skillIcon} size={22} /></span>
           <div className="skill-card-info">
-            <h4 className="skill-card-name">{skill.name}</h4>
+            <h4 className="skill-card-name">
+              <button
+                type="button"
+                className="skill-card-name-btn"
+                onClick={e => { e.stopPropagation(); onSelect(skill.id); }}
+              >
+                {skill.name}
+              </button>
+            </h4>
             <span className="skill-card-author">by {skill.author}</span>
           </div>
           <div className="skill-card-actions">
@@ -86,7 +68,7 @@ export function SkillCard({ skill, onSelect, onInstall, onToggle }: Props) {
         <div className="skill-card-footer">
           <div className="skill-card-meta-left">
             <span className="skill-card-category">
-              <span className="skill-card-cat-icon">{catIcon}</span>
+              <span className="skill-card-cat-icon"><Icon name={catIcon} size={12} /></span>
               {skill.category}
             </span>
             <div className="skill-card-tags">

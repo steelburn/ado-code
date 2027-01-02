@@ -16,10 +16,10 @@ export function ModelCapabilitiesLine({ model, models, overrides }: {
       <div className={`config-caps ${caps.tools ? '' : 'config-caps-warn'}`}>
         <span>Capabilities:</span>
         <span className={caps.vision ? 'config-cap-ok' : 'config-cap-no'}>
-          🖼 vision {caps.vision ? '✓' : '✗'}
+          image input {caps.vision ? '✓' : '✗'}
         </span>
         <span className={caps.tools ? 'config-cap-ok' : 'config-cap-no'}>
-          🛠 tool calling {caps.tools ? '✓' : '✗'}
+          tool calling {caps.tools ? '✓' : '✗'}
         </span>
       </div>
       {!caps.tools && (

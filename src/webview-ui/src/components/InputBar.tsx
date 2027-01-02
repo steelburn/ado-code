@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { Icon } from './ui/Icon';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { cn } from './ui/cn';
@@ -490,8 +491,8 @@ export function InputBar({ mode, value, onValueChange, onSend, onStop, onClear, 
                     position: 'absolute',
                     top: 2,
                     right: 2,
-                    width: 16,
-                    height: 16,
+                    width: 24,
+                    height: 24,
                     borderRadius: '50%',
                     background: 'rgba(0,0,0,0.6)',
                     color: '#fff',
@@ -505,6 +506,7 @@ export function InputBar({ mode, value, onValueChange, onSend, onStop, onClear, 
                     padding: 0,
                   }}
                   title={`Remove ${img.name}`}
+                  aria-label={`Remove ${img.name}`}
                 >
                   ✕
                 </button>
@@ -582,8 +584,7 @@ export function InputBar({ mode, value, onValueChange, onSend, onStop, onClear, 
                     fontSize: '0.85em',
                     flexShrink: 0,
                   }}>
-                    📄
-                  </span>
+                    <Icon name="file" size={14} /></span>
                   <span style={{
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
@@ -688,29 +689,17 @@ export function InputBar({ mode, value, onValueChange, onSend, onStop, onClear, 
                 }}
                 title={f.name}
               >
-                <span style={{ flexShrink: 0 }}>📄</span>
+                <span style={{ flexShrink: 0 }}><Icon name="file" size={14} /></span>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
                 {onRemoveAttachedFile && (
                   <button
                     onClick={() => onRemoveAttachedFile(i)}
-                    style={{
-                      flexShrink: 0,
-                      width: 12,
-                      height: 12,
-                      borderRadius: '50%',
-                      background: 'rgba(0,0,0,0.4)',
-                      color: '#fff',
-                      border: 'none',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 8,
-                      lineHeight: 1,
-                      padding: 0,
-                    }}
+                    className="attachment-chip-remove"
+                    aria-label={`Remove ${f.name}`}
                     title={`Remove ${f.name}`}
-                  >✕</button>
+                  >
+                    <Icon name="close" size={8} />
+                  </button>
                 )}
               </span>
             ))}

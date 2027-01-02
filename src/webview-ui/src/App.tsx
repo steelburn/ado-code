@@ -9,6 +9,7 @@ import { StatusLine } from './components/StatusLine';
 import { DocumentationExportBar } from './components/DocumentationExportBar';
 import { deliverDocumentationExportPayload } from './export/documentationExport';
 import { KebabMenu } from './components/KebabMenu';
+import { Icon } from './components/ui/Icon';
 import { collapseAllActionLabel } from '../../shared/chatNavigation';
 import { normalizeDensity } from '../../shared/chatDensity';
 import {
@@ -854,7 +855,7 @@ function App() {
           // Completion line for the chat thread — SKIPPED when an in-thread
           // run card (id `run:<id>`) exists for this run: the card already
           // carries the live outcome (running → succeeded/failed).
-          const statusEmoji = msg.run.status === 'succeeded' ? '✅' : msg.run.status === 'failed' ? '❌' : '⚠️';
+          const statusEmoji = msg.run.status === 'succeeded' ? '✓' : msg.run.status === 'failed' ? '✗' : '⚠';
           const completionMsg = `${statusEmoji} **Agent ${msg.run.agent}** ${msg.run.status} for #${msg.run.workItemId ?? '?'}`;
           setMessages(prev =>
             prev.some(m => m.id === `run:${resultId}`)
@@ -1432,7 +1433,7 @@ function App() {
     return (
       <div className="app chat-layout">
         <div className="chat-moved-placeholder">
-          <div className="chat-moved-icon">↗️</div>
+          <div className="chat-moved-icon"><Icon name="arrow-up-right" size={16} /></div>
           <h2>Chat is open in the Editor Area</h2>
           <p>The conversation is currently active in an editor tab.</p>
           <button
@@ -1440,7 +1441,7 @@ function App() {
             onClick={() => vscode.postMessage({ type: 'moveChatToSidebar' })}
             type="button"
           >
-            ↙️ Return Chat to Side Bar
+            ↙ Return Chat to Side Bar
           </button>
         </div>
       </div>
@@ -1566,16 +1567,16 @@ function App() {
           items={[
             {
               label: config?.isEditor ? 'Return Chat to Side Bar' : 'Move chat into Editor Area',
-              icon: config?.isEditor ? '↙️' : '↗️',
+              icon: config?.isEditor ? 'arrow-down-left' : 'arrow-up-right',
               action: config?.isEditor ? 'moveChatToSidebar' : 'moveChatToEditor',
             },
-            { label: 'Refresh Work Items', icon: '↻', action: 'refreshWorkItems' },
-            { label: 'Rerun Setup Wizard', icon: '🔄', action: 'rerunWizard' },
-            { label: 'Configuration…', icon: '⚙', action: 'openSettings' },
-            { label: `Verbosity: ${chatVerbosityLabel(verbosityLevel)}`, icon: '🎚️', action: 'cycleVerbosity' },
+            { label: 'Refresh Work Items', icon: 'sync', action: 'refreshWorkItems' },
+            { label: 'Rerun Setup Wizard', icon: 'sync', action: 'rerunWizard' },
+            { label: 'Configuration…', icon: 'gear', action: 'openSettings' },
+            { label: `Verbosity: ${chatVerbosityLabel(verbosityLevel)}`, icon: 'sliders', action: 'cycleVerbosity' },
             { label: '', action: '', separator: true },
-            { label: collapseAllActionLabel(activityOverride), icon: '≡', action: 'toggleAllTurns' },
-              { label: 'Clear Chat History', icon: '🗑️', action: 'clearAllSessions' },
+            { label: collapseAllActionLabel(activityOverride), icon: 'list', action: 'toggleAllTurns' },
+              { label: 'Clear Chat History', icon: 'trash', action: 'clearAllSessions' },
           ]}
           onSelect={handleKebabAction}
         />
@@ -1655,7 +1656,7 @@ function App() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 12px', margin: '4px 12px', borderRadius: 6, background: 'var(--vscode-editorWidget-background, rgba(128,128,128,0.1))', border: '1px solid var(--vscode-widget-border, rgba(128,128,128,0.3))', fontSize: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <strong>Suggested delegation</strong>
-            <button type="button" title="Dismiss" onClick={() => setDelegationSuggestions([])} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: 'inherit', fontSize: 14, lineHeight: 1 }}>×</button>
+            <button type="button" title="Dismiss" aria-label="Dismiss suggested delegation" onClick={() => setDelegationSuggestions([])} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: 'inherit', fontSize: 14, lineHeight: 1, minWidth: 24, minHeight: 24, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
           </div>
           {delegationSuggestions.map((s, i) => (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1666,21 +1667,30 @@ function App() {
         </div>
       )}
 
-      {/* Queue/steer control: what happens if you send while the AI is busy */}
+      {/* Queue/steer control: what happens if you send while the AI is busy.
+          Only meaningful while a run is active (or while items are held), so it
+          no longer occupies a permanent row above the composer. */}
+      {(isBusy || queued.length > 0) && (
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '4px 12px', fontSize: 11, borderTop: '1px solid var(--vscode-panel-border, rgba(128,128,128,0.25))' }}>
-        <span style={{ opacity: 0.7 }}>While busy:</span>
+        <span id="busy-mode-label" style={{ opacity: 0.7 }}>While busy:</span>
+        <div role="radiogroup" aria-labelledby="busy-mode-label" style={{ display: 'inline-flex', gap: 4 }}>
         <button
           type="button"
+          role="radio"
+          aria-checked={inputWhileBusy === 'steer'}
           onClick={() => setInputWhileBusy('steer')}
           title="Interrupt the current response and apply your message now"
           style={{ cursor: 'pointer', padding: '1px 8px', borderRadius: 10, fontSize: 11, border: '1px solid var(--vscode-button-border, transparent)', background: inputWhileBusy === 'steer' ? 'var(--vscode-button-background)' : 'transparent', color: inputWhileBusy === 'steer' ? 'var(--vscode-button-foreground)' : 'var(--vscode-foreground)' }}
         >Steer</button>
         <button
           type="button"
+          role="radio"
+          aria-checked={inputWhileBusy === 'queue'}
           onClick={() => setInputWhileBusy('queue')}
           title="Hold your message and send it automatically when the AI finishes"
           style={{ cursor: 'pointer', padding: '1px 8px', borderRadius: 10, fontSize: 11, border: '1px solid var(--vscode-button-border, transparent)', background: inputWhileBusy === 'queue' ? 'var(--vscode-button-background)' : 'transparent', color: inputWhileBusy === 'queue' ? 'var(--vscode-button-foreground)' : 'var(--vscode-foreground)' }}
         >Queue</button>
+        </div>
         {queued.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginLeft: 4 }}>
             <span style={{ opacity: 0.7 }}>{queued.length} queued:</span>
@@ -1688,12 +1698,13 @@ function App() {
               <span key={q.id} title={q.displayContent} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: 260, padding: '1px 6px', borderRadius: 10, background: 'var(--vscode-badge-background, rgba(128,128,128,0.2))', color: 'var(--vscode-badge-foreground, inherit)' }}>
                 <span style={{ opacity: 0.7 }}>{i + 1}.</span>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{q.displayContent.replace(/\s+/g, ' ').slice(0, 60)}</span>
-                <button type="button" title="Remove from queue" onClick={() => setQueued(prev => prev.filter(x => x.id !== q.id))} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: 'inherit', padding: 0, fontSize: 13, lineHeight: 1 }}>×</button>
+                <button type="button" title="Remove from queue" aria-label={`Remove queued message ${i + 1} from the queue`} onClick={() => setQueued(prev => prev.filter(x => x.id !== q.id))} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: 'inherit', padding: 0, fontSize: 13, lineHeight: 1, minWidth: 24, minHeight: 24, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
               </span>
             ))}
           </div>
         )}
       </div>
+      )}
 
       <StatusLine
         loading={isBusy}

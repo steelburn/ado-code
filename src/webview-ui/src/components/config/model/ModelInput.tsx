@@ -43,7 +43,7 @@ export function ModelInput({
             <option key={m.id} value={m.id}>{m.id}</option>
           ))}
           {isCustom && <option value="__custom__">{value} (custom)</option>}
-          <option value="__custom__">✏️ Type custom model…</option>
+          <option value="__custom__">✏ Type custom model…</option>
         </select>
       </div>
     );

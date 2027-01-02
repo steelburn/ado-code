@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { vscode } from '../../vscode';
 import { Skill, SkillCategory } from '../../types';
+import { Icon, IconName } from '../ui/Icon';
+import { categoryIcon, iconForEmoji } from './categoryIcons';
 import { SkillCard } from './SkillCard';
 import { SkillDetail } from './SkillDetail';
 import './styles.css';
@@ -12,32 +14,32 @@ interface Props {
   onExecute?: (skillId: string, skillName: string) => void;
 }
 
-const CATEGORIES: { value: SkillCategory | 'all'; label: string; icon: string }[] = [
-  { value: 'all', label: 'All Skills', icon: '✦' },
+const CATEGORIES: { value: SkillCategory | 'all'; label: string; icon: IconName }[] = [
+  { value: 'all', label: 'All Skills', icon: 'sparkle' },
   // UI Skills registry categories
-  { value: 'accessibility', label: 'Accessibility', icon: '♿' },
-  { value: 'motion', label: 'Motion', icon: '🎬' },
-  { value: 'systems', label: 'Systems', icon: '🧱' },
-  { value: 'visual', label: 'Visual', icon: '🎨' },
-  { value: 'interaction', label: 'Interaction', icon: '👆' },
-  { value: 'performance', label: 'Performance', icon: '⚡' },
-  { value: 'craft', label: 'Craft', icon: '✨' },
-  { value: 'taste', label: 'Taste', icon: '🎯' },
-  { value: 'typography', label: 'Typography', icon: '🔤' },
-  { value: 'color', label: 'Color', icon: '🌈' },
-  { value: '3d', label: '3D', icon: '🧊' },
-  { value: 'frontend', label: 'Frontend', icon: '🌐' },
-  { value: 'architecture', label: 'Architecture', icon: '🏗️' },
-  { value: 'testing', label: 'Testing', icon: '🧪' },
-  { value: 'tooling', label: 'Tooling', icon: '🔧' },
+  { value: 'accessibility', label: 'Accessibility', icon: 'accessibility' },
+  { value: 'motion', label: 'Motion', icon: 'film' },
+  { value: 'systems', label: 'Systems', icon: 'bricks' },
+  { value: 'visual', label: 'Visual', icon: 'palette' },
+  { value: 'interaction', label: 'Interaction', icon: 'pointer' },
+  { value: 'performance', label: 'Performance', icon: 'zap' },
+  { value: 'craft', label: 'Craft', icon: 'sparkle' },
+  { value: 'taste', label: 'Taste', icon: 'target' },
+  { value: 'typography', label: 'Typography', icon: 'type' },
+  { value: 'color', label: 'Color', icon: 'rainbow' },
+  { value: '3d', label: '3D', icon: 'cube' },
+  { value: 'frontend', label: 'Frontend', icon: 'globe' },
+  { value: 'architecture', label: 'Architecture', icon: 'building' },
+  { value: 'testing', label: 'Testing', icon: 'flask' },
+  { value: 'tooling', label: 'Tooling', icon: 'wrench' },
   // Builtin ADO Code categories
-  { value: 'code-review', label: 'Code Review', icon: '🔍' },
-  { value: 'documentation', label: 'Documentation', icon: '📝' },
-  { value: 'refactoring', label: 'Refactoring', icon: '♻️' },
-  { value: 'security', label: 'Security', icon: '🔒' },
-  { value: 'deployment', label: 'Deployment', icon: '🚀' },
-  { value: 'database', label: 'Database', icon: '🗄️' },
-  { value: 'custom', label: 'Custom', icon: '🧩' },
+  { value: 'code-review', label: 'Code Review', icon: 'search' },
+  { value: 'documentation', label: 'Documentation', icon: 'pencil' },
+  { value: 'refactoring', label: 'Refactoring', icon: 'sync' },
+  { value: 'security', label: 'Security', icon: 'lock' },
+  { value: 'deployment', label: 'Deployment', icon: 'rocket' },
+  { value: 'database', label: 'Database', icon: 'database' },
+  { value: 'custom', label: 'Custom', icon: 'grid' },
 ];
 
 type ViewMode = 'catalog' | 'registry';
@@ -170,7 +172,7 @@ export function SkillCatalog({ onClose, onExecute }: Props) {
       <div className="skill-catalog-header">
         <div className="skill-catalog-header-left">
           <div className="skill-catalog-title-row">
-            <span className="skill-catalog-icon">⚡</span>
+            <span className="skill-catalog-icon"><Icon name="zap" size={20} /></span>
             <h2 className="skill-catalog-title">Skill Catalog</h2>
           </div>
           <p className="skill-catalog-subtitle">
@@ -189,7 +191,7 @@ export function SkillCatalog({ onClose, onExecute }: Props) {
           className={`skill-view-tab ${viewMode === 'catalog' ? 'skill-view-tab-active' : ''}`}
           onClick={() => { setViewMode('catalog'); setSelectedSkillId(null); }}
         >
-          <span className="skill-view-tab-icon">📦</span>
+          <span className="skill-view-tab-icon"><Icon name="cube" size={12} /></span>
           Catalog
           <span className="skill-tab-count">{skills.length}</span>
         </button>
@@ -197,7 +199,7 @@ export function SkillCatalog({ onClose, onExecute }: Props) {
           className={`skill-view-tab ${viewMode === 'registry' ? 'skill-view-tab-active' : ''}`}
           onClick={() => { setViewMode('registry'); setSelectedSkillId(null); }}
         >
-          <span className="skill-view-tab-icon">🌐</span>
+          <span className="skill-view-tab-icon"><Icon name="globe" size={12} /></span>
           Registry
           <span className="skill-tab-count">{registrySkills.length || '—'}</span>
         </button>
@@ -206,7 +208,7 @@ export function SkillCatalog({ onClose, onExecute }: Props) {
       {/* Toolbar: Search + Import (catalog only) */}
       <div className="skill-catalog-toolbar">
         <div className="skill-search-wrapper">
-          <span className="skill-search-icon">⌕</span>
+          <span className="skill-search-icon"><Icon name="search" size={12} /></span>
           <input
             className="skill-search"
             type="text"
@@ -229,7 +231,7 @@ export function SkillCatalog({ onClose, onExecute }: Props) {
             onClick={handleLoadRegistry}
             disabled={registryLoading}
           >
-            <span className="skill-import-btn-icon">{registryLoading ? '↻' : '↻'}</span>
+            <span className="skill-import-btn-icon"><Icon name="sync" size={12} className={registryLoading ? 'icon-spin' : undefined} /></span>
             {registryLoading ? 'Loading...' : 'Refresh'}
           </button>
         )}
@@ -243,7 +245,7 @@ export function SkillCatalog({ onClose, onExecute }: Props) {
             className={`skill-category-pill ${categoryFilter === cat.value ? 'skill-category-pill-active' : ''}`}
             onClick={() => setCategoryFilter(cat.value)}
           >
-            <span className="skill-category-pill-icon">{cat.icon}</span>
+            <span className="skill-category-pill-icon"><Icon name={cat.icon} size={12} /></span>
             {cat.label}
           </button>
         ))}
@@ -279,7 +281,7 @@ export function SkillCatalog({ onClose, onExecute }: Props) {
       {/* Content */}
       {viewMode === 'registry' && !registryLoading && registrySkills.length === 0 ? (
         <div className="skill-catalog-empty">
-          <span className="skill-empty-icon">🌐</span>
+          <span className="skill-empty-icon"><Icon name="globe" size={28} /></span>
           <p className="skill-empty-title">No registry skills loaded</p>
           <p className="skill-empty-desc">
             Click "Refresh" to fetch skills from the external registry.
@@ -293,7 +295,7 @@ export function SkillCatalog({ onClose, onExecute }: Props) {
       ) : activeSkills.length === 0 ? (
         <div className="skill-catalog-empty">
           <span className="skill-empty-icon">
-            {searchQuery ? '🔍' : '✅'}
+            {searchQuery ? <Icon name="search" size={12} /> : <Icon name="check" size={12} />}
           </span>
           <p className="skill-empty-title">
             {searchQuery ? 'No skills found' : viewMode === 'registry' ? 'No registry skills' : 'All skills are loaded'}
@@ -342,37 +344,9 @@ interface RegistryCardProps {
   onInstall: (entry: { slug: string; url: string; description: string }) => void;
 }
 
-const CATEGORY_ICONS: Record<string, string> = {
-  'code-review': '🔍',
-  'documentation': '📝',
-  'testing': '🧪',
-  'refactoring': '♻️',
-  'security': '🔒',
-  'performance': '⚡',
-  'accessibility': '♿',
-  'deployment': '🚀',
-  'database': '🗄️',
-  'custom': '🧩',
-  'motion': '🎬',
-  'systems': '🧱',
-  'visual': '🎨',
-  'interaction': '👆',
-  'craft': '✨',
-  'taste': '🎯',
-  'typography': '🔤',
-  'color': '🌈',
-  '3d': '🧊',
-  'frontend': '🌐',
-  'architecture': '🏗️',
-  'debugging': '🐛',
-  'code-quality': '✅',
-  'tooling': '🔧',
-  'video': '🎬',
-  'frameworks': '📦',
-};
-
 function RegistrySkillCard({ skill, installed, onSelect, onInstall }: RegistryCardProps) {
-  const catIcon = CATEGORY_ICONS[skill.category] || '✦';
+  const catIcon = categoryIcon(skill.category);
+  const skillIcon = iconForEmoji(skill.icon) ?? catIcon;
 
   return (
     <div
@@ -385,9 +359,17 @@ function RegistrySkillCard({ skill, installed, onSelect, onInstall }: RegistryCa
       <div className="skill-card-body">
         {/* Header row: icon + info + action */}
         <div className="skill-card-header">
-          <span className="skill-card-icon">{skill.icon}</span>
+          <span className="skill-card-icon"><Icon name={skillIcon} size={22} /></span>
           <div className="skill-card-info">
-            <h4 className="skill-card-name">{skill.name}</h4>
+            <h4 className="skill-card-name">
+              <button
+                type="button"
+                className="skill-card-name-btn"
+                onClick={e => { e.stopPropagation(); onSelect(skill.id); }}
+              >
+                {skill.name}
+              </button>
+            </h4>
             <span className="skill-card-author">by {skill.author}</span>
           </div>
           <div className="skill-card-actions">
@@ -418,7 +400,7 @@ function RegistrySkillCard({ skill, installed, onSelect, onInstall }: RegistryCa
         <div className="skill-card-footer">
           <div className="skill-card-meta-left">
             <span className="skill-card-category">
-              <span className="skill-card-cat-icon">{catIcon}</span>
+              <span className="skill-card-cat-icon"><Icon name={catIcon} size={12} /></span>
               {skill.category}
             </span>
             <div className="skill-card-tags">

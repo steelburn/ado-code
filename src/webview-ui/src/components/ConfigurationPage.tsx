@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { Icon } from './ui/Icon';
 import { vscode } from '../vscode';
 import { ErrorBanner } from './common/ErrorBanner';
 import './config/styles.css';
@@ -241,7 +242,7 @@ export function ConfigurationPage({ onBack, onFetchModels, models, modelsLoading
           {active.id === 'advanced' && (
             <div className="config-section">
               <h3 className="config-section-title">
-                <span className="config-section-icon">🎯</span>
+                <span className="config-section-icon"><Icon name="target" size={14} /></span>
                 Per-Mode Model Configuration
               </h3>
               <div className="config-desc" style={{ marginBottom: 12 }}>

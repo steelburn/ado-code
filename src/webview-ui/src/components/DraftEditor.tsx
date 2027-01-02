@@ -77,7 +77,7 @@ const FORMATS: FormatSpec[] = [
   { format: 'bullet', label: '•', title: 'Bullet list' },
   { format: 'check', label: '☐', title: 'Checklist item' },
   { format: 'heading', label: 'H', title: 'Heading' },
-  { format: 'link', label: '🔗', title: 'Link (Ctrl+K)' },
+  { format: 'link', label: 'Link', title: 'Link (Ctrl+K)' },
 ];
 
 interface Selection {

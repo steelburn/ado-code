@@ -321,6 +321,25 @@ summary:focus-visible,
   outline-offset: 1px;
 }
 
+/* ── Icons ───────────────────────────────────────────────────────────
+   Inline SVG icons (components/ui/Icon.tsx). The stroke is `currentColor`,
+   so the glyphs follow the theme and stay legible in High Contrast — which
+   is exactly what the emoji they replace could not do. */
+.icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: -0.125em;
+  color: inherit;
+}
+
+.icon-spin {
+  animation: icon-spin 1s linear infinite;
+}
+
+@keyframes icon-spin {
+  to { transform: rotate(360deg); }
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -571,7 +590,7 @@ summary:focus-visible,
   border: 1px solid var(--vscode-button-border, transparent);
   border-radius: 14px;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
 }
 
 .jump-to-latest:hover {
@@ -695,7 +714,7 @@ summary:focus-visible,
   border-radius: 14px 14px 4px 14px;
   background: var(--vscode-button-background);
   color: var(--vscode-button-foreground);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 1px 2px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.15));
 }
 
 .message-user .message-content p {
@@ -1486,7 +1505,7 @@ summary:focus-visible,
   background: var(--vscode-dropdown-background);
   border: 1px solid var(--vscode-dropdown-border);
   border-radius: 4px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
   margin-top: 4px;
 }
 
@@ -1536,8 +1555,8 @@ summary:focus-visible,
   font-size: 0.72em;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: #3fb950;
-  background: rgba(63, 185, 80, 0.16);
+  color: var(--vscode-testing-iconPassed, #388a34);
+  background: color-mix(in srgb, currentColor 16%, transparent);
   white-space: nowrap;
 }
 
@@ -1551,8 +1570,8 @@ summary:focus-visible,
 }
 
 .session-running-badge.background {
-  color: #d29922;
-  background: rgba(210, 153, 34, 0.16);
+  color: var(--vscode-editorWarning-foreground, #cca700);
+  background: color-mix(in srgb, currentColor 16%, transparent);
 }
 
 @keyframes session-running-pulse {
@@ -1731,7 +1750,7 @@ summary:focus-visible,
   background: var(--vscode-dropdown-background);
   border: 1px solid var(--vscode-dropdown-border);
   border-radius: 4px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.25));
   z-index: 200;
   overflow: hidden;
   animation: menuFadeIn 0.1s ease-out;
@@ -1782,7 +1801,7 @@ summary:focus-visible,
   border-left: 3px solid var(--vscode-inputValidation-warningBorder, #b58900);
   border-radius: 6px;
   background: var(--vscode-editorWidget-background);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.25));
   flex-shrink: 0;
 }
 
@@ -2120,7 +2139,7 @@ summary:focus-visible,
 
 .btn-approve {
   background: var(--vscode-testing-iconPassed, #388a34);
-  color: #ffffff;
+  color: var(--vscode-button-foreground, #ffffff);
   border-radius: 6px;
   font-weight: 500;
 }
@@ -2132,7 +2151,7 @@ summary:focus-visible,
 
 .btn-reject {
   background: var(--vscode-testing-iconFailed, #c24038);
-  color: #ffffff;
+  color: var(--vscode-button-foreground, #ffffff);
   border-radius: 6px;
   font-weight: 500;
 }
@@ -2140,6 +2159,30 @@ summary:focus-visible,
 .btn-reject:hover {
   background: var(--vscode-testing-iconFailed, #c24038);
   opacity: 0.85;
+}
+
+/* Remove button on an attached-file chip. The visible dot is 16px but the
+   clickable box is 24px (padding + background-clip) to satisfy WCAG 2.5.8. */
+.attachment-chip-remove {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 4px;
+  border: none;
+  border-radius: 50%;
+  background-color: var(--vscode-descriptionForeground, #a8a8a8);
+  background-clip: content-box;
+  color: var(--vscode-editor-background, #1e1e1e);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.attachment-chip-remove:hover {
+  background-color: var(--vscode-foreground, #cccccc);
 }
 
 /* ── Slash Command Dropdown ──────────────────────────────────────── */
@@ -2152,7 +2195,7 @@ summary:focus-visible,
   background: var(--vscode-dropdown-background);
   border: 1px solid var(--vscode-dropdown-border);
   border-radius: 4px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.25));
   max-height: 240px;
   overflow-y: auto;
   z-index: 100;
@@ -2262,7 +2305,7 @@ summary:focus-visible,
   background: var(--vscode-dropdown-background);
   border: 1px solid var(--vscode-dropdown-border);
   border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
   margin-top: 4px;
 }
 
@@ -2619,7 +2662,7 @@ summary:focus-visible,
 
 .wizard-template-selected {
   border-color: var(--vscode-focusBorder);
-  background: rgba(0, 122, 204, 0.1);
+  background: color-mix(in srgb, var(--vscode-focusBorder, #007acc) 10%, transparent);
 }
 
 .wizard-template-icon {
@@ -2990,4 +3033,17 @@ summary:focus-visible,
   cursor: pointer;
   color: var(--vscode-textLink-foreground);
   font-size: 0.95em;
+}
+
+/* ── Reduced motion ─────────────────────────────────────────────────
+   Respect the OS setting: spinners and fades collapse to near-instant. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

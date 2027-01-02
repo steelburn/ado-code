@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Tooltip } from './ui/Tooltip';
+import { Icon } from './ui/Icon';
 import { Badge } from './ui/Badge';
 import { renderMermaidBlocks } from '../utils/mermaidLazy';
 import { announce } from '../utils/announce';
@@ -438,7 +439,7 @@ const HiddenToolCalls: React.FC<{ calls: ToolCallInfo[]; live?: boolean }> = ({ 
             const done = !live || tc.done || !!tc.result;
             return (
               <div key={tc.id} className="tool-hidden-row">
-                <span className="tool-hidden-row-icon">🔧</span>
+                <span className="tool-hidden-row-icon"><Icon name="wrench" size={12} /></span>
                 <span className="tool-hidden-row-name">{tc.name || 'unknown tool'}</span>
                 {done ? (
                   <span className={`tool-hidden-row-status ${err ? 'tool-hidden-row-error' : 'tool-hidden-row-done'}`}>
@@ -520,7 +521,7 @@ const AttachmentChips: React.FC<{ names: string[] }> = ({ names }) => {
   return (
     <div className="attachment-chips">
       <span className="attachment-chip" title={names.join('\n')}>
-        <span className="attachment-chip-icon" aria-hidden="true">📎</span>
+        <span className="attachment-chip-icon" aria-hidden="true"><Icon name="paperclip" size={12} /></span>
         {attachmentChipLabel(names)}
       </span>
     </div>
@@ -635,7 +636,7 @@ export function MessageList({ messages, loading, liveTrace = [], streamText, act
   if (messages.length === 0 && !loading) {
     return (
       <div className="empty-state">
-        <div className="empty-state-icon">💬</div>
+        <div className="empty-state-icon"><Icon name="comment" size={28} /></div>
         <h3>Start a conversation</h3>
         <p>Ask about your work items, request code changes, or delegate to an agent.</p>
         <div className="empty-state-hints">
@@ -741,7 +742,7 @@ export function MessageList({ messages, loading, liveTrace = [], streamText, act
                       ? 'Injected into the running turn'
                       : 'Wait — will be injected into the running turn'}
                   >
-                    {m.steered ? '⚡ steered into run' : '⚡ steering…'}
+                    {m.steered ? 'steered into run' : 'steering…'}
                   </span>
                 )}
                 {isError && (

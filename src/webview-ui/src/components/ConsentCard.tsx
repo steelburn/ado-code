@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Icon } from './ui/Icon';
 import { useCountdown, formatCountdown } from './ui/useCountdown';
 import { buildTextPreview } from '../../../shared/consentPreview';
 
@@ -98,7 +99,7 @@ export function ConsentCard({ request, onRespond }: Props) {
   return (
     <div className="consent-card">
       <div className="consent-card-header">
-        <span className="consent-card-icon">🔐</span>
+        <span className="consent-card-icon"><Icon name="lock" size={18} /></span>
         <div className="consent-card-title">
           <span className="consent-card-heading">Consent required</span>
           <span className="consent-card-sub">

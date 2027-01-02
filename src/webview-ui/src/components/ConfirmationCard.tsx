@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Icon } from './ui/Icon';
 import { useCountdown, formatCountdown } from './ui/useCountdown';
 
 export interface ConfirmationOption {
@@ -125,7 +126,7 @@ export function ConfirmationCard({ request, onRespond, onExpired, onDismiss, onT
         } : undefined}
         title={minimized ? 'Click to expand options' : undefined}
       >
-        <span className="consent-card-icon">❔</span>
+        <span className="consent-card-icon"><Icon name="help" size={18} /></span>
         <div className="consent-card-title">
           <span className="consent-card-heading">
             {request.title}

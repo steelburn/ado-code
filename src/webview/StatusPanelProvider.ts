@@ -205,7 +205,7 @@ export class StatusPanelProvider implements vscode.TreeDataProvider<StatusItem> 
     try {
       const mcpServers = this.services.mcp.getConnectedServers();
       const mcpItem = new StatusItem(
-        `MCP: ${mcpServers.length} server(s) connected`,
+        `MCP: ${mcpServers.length} ${mcpServers.length === 1 ? 'server' : 'servers'} connected`,
         vscode.TreeItemCollapsibleState.Expanded
       );
       mcpItem.iconPath = new vscode.ThemeIcon('plug');

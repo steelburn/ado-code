@@ -1,4 +1,5 @@
 import React from 'react';
+import { Icon } from '../ui/Icon';
 import { ProjectTemplate, PROJECT_TEMPLATES } from './types';
 import { WIZARD_PRESETS, WizardPreset } from '../../../../shared/wizardPresets';
 
@@ -58,7 +59,7 @@ export function StepProjectType({ selectedTemplateId, onSelect, onApplyPreset }:
                 className={`wizard-template ${selectedTemplateId === template.id ? 'wizard-template-selected' : ''}`}
                 onClick={() => onSelect(template.id)}
               >
-                <span className="wizard-template-icon">{template.icon}</span>
+                <span className="wizard-template-icon"><Icon name={template.icon} size={22} /></span>
                 <span className="wizard-template-name">{template.name}</span>
                 <span className="wizard-template-desc">{template.description}</span>
               </button>

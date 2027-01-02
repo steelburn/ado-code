@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 import { Skill } from '../../types';
+import { Icon } from '../ui/Icon';
+import { categoryIcon, iconForEmoji } from './categoryIcons';
 
 interface Props {
   skill: Skill;
@@ -12,45 +14,16 @@ interface Props {
   onExecute: (skillId: string) => void;
 }
 
-const CATEGORY_ICONS: Record<string, string> = {
-  'code-review': '🔍',
-  'documentation': '📝',
-  'testing': '🧪',
-  'refactoring': '♻️',
-  'security': '🔒',
-  'performance': '⚡',
-  'accessibility': '♿',
-  'deployment': '🚀',
-  'database': '🗄️',
-  'custom': '🧩',
-  'motion': '🎬',
-  'systems': '🧱',
-  'visual': '🎨',
-  'interaction': '👆',
-  'craft': '✨',
-  'taste': '🎯',
-  'typography': '🔤',
-  'color': '🌈',
-  '3d': '🧊',
-  'frontend': '🌐',
-  'architecture': '🏗️',
-  'debugging': '🐛',
-  'code-quality': '✅',
-  'tooling': '🔧',
-  'video': '🎬',
-  'frameworks': '📦',
-};
-
 export function SkillDetail({ skill, onBack, onInstall, onUninstall, onToggle, onExecute }: Props) {
   const [promptExpanded, setPromptExpanded] = useState(true);
-  const catIcon = CATEGORY_ICONS[skill.category] || '✦';
+  const skillIcon = iconForEmoji(skill.icon) ?? categoryIcon(skill.category);
 
   return (
     <div className="skill-detail">
       {/* Back navigation */}
       <div className="skill-detail-nav">
         <button className="skill-back" onClick={onBack}>
-          <span className="skill-back-arrow">←</span>
+          <span className="skill-back-arrow"><Icon name="arrow-left" size={14} /></span>
           <span>Back to Catalog</span>
         </button>
       </div>
@@ -59,7 +32,7 @@ export function SkillDetail({ skill, onBack, onInstall, onUninstall, onToggle, o
       <div className="skill-detail-hero">
         <div className="skill-detail-hero-content">
           <div className="skill-detail-icon-wrapper">
-            <span className="skill-detail-icon">{skill.icon}</span>
+            <span className="skill-detail-icon"><Icon name={skillIcon} size={28} /></span>
           </div>
           <div className="skill-detail-info">
             <div className="skill-detail-title-row">
@@ -73,11 +46,11 @@ export function SkillDetail({ skill, onBack, onInstall, onUninstall, onToggle, o
             </div>
             <div className="skill-detail-meta">
               <span className="skill-detail-meta-item">
-                <span className="skill-detail-meta-icon">👤</span>
+                <span className="skill-detail-meta-icon"><Icon name="person" size={12} /></span>
                 {skill.author}
               </span>
               <span className="skill-detail-meta-item">
-                <span className="skill-detail-meta-icon">📦</span>
+                <span className="skill-detail-meta-icon"><Icon name="cube" size={12} /></span>
                 v{skill.version}
               </span>
               <span className={`skill-source skill-source-${skill.source}`}>
@@ -120,7 +93,7 @@ export function SkillDetail({ skill, onBack, onInstall, onUninstall, onToggle, o
               className="skill-btn skill-btn-secondary"
               onClick={() => onToggle(skill.id, !skill.enabled)}
             >
-              <span className="skill-btn-icon">{skill.enabled ? '⏸' : '▶'}</span>
+              <span className="skill-btn-icon"><Icon name={skill.enabled ? 'pause' : 'play'} size={12} /></span>
               {skill.enabled ? 'Disable' : 'Enable'}
             </button>
             {!skill.builtin && (
@@ -128,7 +101,7 @@ export function SkillDetail({ skill, onBack, onInstall, onUninstall, onToggle, o
                 className="skill-btn skill-btn-danger"
                 onClick={() => onUninstall(skill.id)}
               >
-                <span className="skill-btn-icon">🗑</span>
+                <span className="skill-btn-icon"><Icon name="trash" size={12} /></span>
                 Uninstall
               </button>
             )}
@@ -138,7 +111,7 @@ export function SkillDetail({ skill, onBack, onInstall, onUninstall, onToggle, o
             className="skill-btn skill-btn-primary skill-btn-lg"
             onClick={() => onInstall(skill.id)}
           >
-            <span className="skill-btn-icon">⬇</span>
+            <span className="skill-btn-icon"><Icon name="arrow-down" size={12} /></span>
             Install Skill
           </button>
         )}
