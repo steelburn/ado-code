@@ -2773,14 +2773,28 @@ code {
 .doc-export__warnings { margin: 0; padding-left: 18px; opacity: 0.85; }
 
 /* ── Pre-config startup screen ───────────────────────────────────────
- * The chat view has no config yet, so nothing is interactive except these
- * recovery actions: retry the config request, open the standalone What's New
- * panel (host-independent), show the log, or reload the window.
+ * The chat view has no config yet. The composer is NOT gated on config — it is
+ * already usable from the first paint — so these recovery actions live in a
+ * banner above the conversation: retry the config request, open the standalone
+ * What's New panel (host-independent), show the log, or reload the window.
  * ------------------------------------------------------------------ */
 .startup-pending {
   gap: 10px;
   padding: 24px 18px;
   text-align: center;
+}
+
+/* Banner variant, rendered inside the live chat shell: it must not take the free
+   space the message list needs, and it has to read as a notice, not a screen. */
+.startup-pending-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 0 0 auto;
+  margin: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--vscode-inputValidation-warningBorder, var(--vscode-panel-border));
+  border-radius: 4px;
 }
 
 .startup-pending-title {

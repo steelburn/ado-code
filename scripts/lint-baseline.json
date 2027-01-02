@@ -1,0 +1,12 @@
+{
+  "$comment": "Per-rule ESLint counts for the ratchet in scripts/lint-ratchet.js. Split three ways: prod = src/ outside webview-ui and test, webview = src/webview-ui/src, test = src/test (where no-explicit-any is turned off in eslint.config.mjs). A rule may only lose counts; lowering the number here is always welcome, raising it needs a review. Regenerate with: npm run lint:ratchet -- --update",
+  "baseline": {
+    "@typescript-eslint/no-explicit-any": {
+      "prod": 222,
+      "webview": 41
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "webview": 11
+    }
+  }
+}

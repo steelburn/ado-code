@@ -246,6 +246,31 @@ export function formatReviewResume(verdict: ReviewVerdict): string {
 }
 
 /**
+ * The text the chat shows at the END of a review turn: the completion the
+ * review sent back, then the answer the model wrote after fixing the defect.
+ *
+ * The follow-up is a reply to the review verdict ("fixed the defect…"): shown
+ * alone it describes a correction of a text the reader never saw, and says
+ * nothing about the original request. Putting the retracted completion back in
+ * front restores that context.
+ */
+export function composeReviewTurnAnswer(completion: string, afterReview: string): string {
+  const before = completion.trim();
+  const after = afterReview.trim();
+  if (!before) return after;
+  if (!after) return before;
+  return [
+    before,
+    '',
+    '---',
+    '',
+    '*The automated diff review sent that answer back for a correction — after the fix:*',
+    '',
+    after,
+  ].join('\n');
+}
+
+/**
  * Cut an oversized task from the tail.
  *
  * Unlike the diff there is nothing to preserve at the end: a request is read

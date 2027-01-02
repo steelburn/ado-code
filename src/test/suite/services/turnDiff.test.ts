@@ -3,7 +3,14 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { MAX_UNTRACKED_LINES, collectTurnDiff, newFileDiff, normalizeDiffPaths } from '../../../services/review/turnDiff';
+import {
+  MAX_UNTRACKED_LINES,
+  captureWorktreeSnapshot,
+  collectTurnDiff,
+  newFileDiff,
+  normalizeDiffPaths,
+  resolveReviewPaths,
+} from '../../../services/review/turnDiff';
 
 function git(cwd: string, args: string[]): string {
   return execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=Test', ...args], {
@@ -105,6 +112,63 @@ suite('review diff collection (roadmap #3)', () => {
     try {
       fs.writeFileSync(path.join(plain, 'a.ts'), 'x');
       assert.strictEqual(await collectTurnDiff(plain, ['a.ts']), '');
+    } finally {
+      fs.rmSync(plain, { recursive: true, force: true });
+    }
+  });
+
+  test('a file a shell command wrote reaches the review through the snapshot', async function () {
+    if (!gitAvailable) {
+      return this.skip();
+    }
+    const snapshot = await captureWorktreeSnapshot(repo);
+    // No file tool named a.ts — only a plain write, as a terminal call would do.
+    fs.writeFileSync(path.join(repo, 'a.ts'), 'const a = 3;\n');
+    assert.deepStrictEqual(await resolveReviewPaths(repo, [], snapshot), ['a.ts']);
+    const diff = await collectTurnDiff(repo, [], snapshot);
+    assert.ok(diff.includes('const a = 3'), 'the shell-written change must be in the diff');
+  });
+
+  test('unrelated uncommitted work stays out of the review', async function () {
+    if (!gitAvailable) {
+      return this.skip();
+    }
+    fs.writeFileSync(path.join(repo, 'b.ts'), 'const b = 9;\n');
+    const snapshot = await captureWorktreeSnapshot(repo);
+    fs.writeFileSync(path.join(repo, 'a.ts'), 'const a = 4;\n');
+    assert.deepStrictEqual(await resolveReviewPaths(repo, [], snapshot), ['a.ts']);
+    const diff = await collectTurnDiff(repo, [], snapshot);
+    assert.ok(diff.includes('const a = 4'), 'the turn change must be in the diff');
+    assert.ok(!diff.includes('const b = 9'), 'pre-existing work must not be blamed on the turn');
+  });
+
+  test('a file created during the turn is diffed as a new file', async function () {
+    if (!gitAvailable) {
+      return this.skip();
+    }
+    const snapshot = await captureWorktreeSnapshot(repo);
+    fs.writeFileSync(path.join(repo, 'fresh.ts'), 'export const x = 1;\n');
+    const diff = await collectTurnDiff(repo, [], snapshot);
+    assert.ok(diff.includes('new file mode'), 'an untracked file is rendered as a new file');
+    assert.ok(diff.includes('+export const x = 1;'));
+  });
+
+  test('a rewrite with identical content is not a change', async function () {
+    if (!gitAvailable) {
+      return this.skip();
+    }
+    fs.writeFileSync(path.join(repo, 'b.ts'), 'const b = 7;\n');
+    const snapshot = await captureWorktreeSnapshot(repo);
+    fs.writeFileSync(path.join(repo, 'b.ts'), 'const b = 7;\n'); // same bytes, new mtime
+    assert.deepStrictEqual(await resolveReviewPaths(repo, [], snapshot), []);
+  });
+
+  test('an unusable snapshot falls back to the touched paths', async () => {
+    const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'ado-code-norepo-'));
+    try {
+      const snapshot = await captureWorktreeSnapshot(plain);
+      assert.strictEqual(snapshot.complete, false, 'git failure yields an unusable snapshot, never a throw');
+      assert.deepStrictEqual(await resolveReviewPaths(plain, ['a.ts'], snapshot), ['a.ts']);
     } finally {
       fs.rmSync(plain, { recursive: true, force: true });
     }

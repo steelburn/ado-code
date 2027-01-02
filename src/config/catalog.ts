@@ -47,6 +47,8 @@ export interface ConfigSetting {
   max?: number;
   options?: string[];
   placeholder?: string;
+  /** Legacy single-org path only: hidden while an `organizations` array is in use. */
+  legacyOnly?: boolean;
 }
 
 /** A per-mode model row shown in the Advanced category. Rendered by the page
@@ -77,10 +79,10 @@ export const CATEGORIES: ConfigCategory[] = [
         title: 'Azure DevOps',
         icon: '🔵',
         settings: [
-          { key: 'adoOrganization', label: 'Organization', type: 'string', description: 'ADO organization name (e.g. mycompany)', placeholder: 'mycompany' },
+          { key: 'organizations', label: 'Organizations', type: 'orgs', description: 'The ONLY list of organizations: the active one is picked per workspace from here. Each entry carries an id — the workspace binding and the per-org PAT are keyed by it, and a label is only ever displayed.' },
+          { key: 'adoOrganization', label: 'Organization — legacy single-org', type: 'string', description: 'LEGACY: used ONLY when the Organizations list above is empty. Ignored as soon as the list has an entry.', placeholder: 'mycompany', legacyOnly: true },
           { key: 'adoPat', label: 'Personal Access Token', type: 'password', description: 'ADO PAT with Work Items + Project scope', placeholder: 'vso.work_write' },
-          { key: 'adoServerUrl', label: 'Server URL (on-prem)', type: 'string', description: 'For ADO Server (TFS) — leave empty for cloud', placeholder: 'https://ado.corp.local/tfs/DefaultCollection' },
-          { key: 'organizations', label: 'Organizations', type: 'orgs', description: 'ADO organizations the developer works with. The ACTIVE org is picked per workspace.' },
+          { key: 'adoServerUrl', label: 'Server URL — legacy single-org', type: 'string', description: 'LEGACY: for ADO Server (TFS) on the single-org path only — an Organizations entry uses its own URL or is a cloud org. Leave empty for cloud.', placeholder: 'https://ado.corp.local/tfs/DefaultCollection', legacyOnly: true },
         ],
       },
       {

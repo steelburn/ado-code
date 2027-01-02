@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import DOMPurify from 'dompurify';
-import { processMermaidInContainer } from '../utils/mermaid';
+import { renderMermaidBlocks } from '../utils/mermaidLazy';
 
 interface TaskDetail {
   id: number;
@@ -77,7 +77,7 @@ function AdoHtmlContent({ html }: { html: string }) {
   useEffect(() => {
     if (ref.current) {
       ref.current.innerHTML = DOMPurify.sanitize(renderAdoHtml(html));
-      processMermaidInContainer(ref.current);
+      void renderMermaidBlocks(ref.current);
     }
   }, [html]);
   return <div ref={ref} className="task-detail-section-content" />;

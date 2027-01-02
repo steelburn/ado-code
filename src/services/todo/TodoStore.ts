@@ -638,8 +638,8 @@ export class TodoStore {
       this.remove(sessionId);
       return null;
     }
-    const { goal: _dropped, ...rest } = list;
-    const next: TodoList = { ...rest, updatedAt: new Date().toISOString() };
+    const next: TodoList = { ...list, updatedAt: new Date().toISOString() };
+    delete next.goal;
     this.write(next);
     return next;
   }

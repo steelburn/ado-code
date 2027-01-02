@@ -179,7 +179,7 @@ export class AgentRegistry {
     // the PATH a process started right now would see.
     const env = this.envCache ? await this.envCache.get() : undefined;
     // M3/M17: honor adoCode.agents.enabled — disabled agents are never probed.
-    let enabled: string[] = [];
+    let enabled: string[];
     try {
       enabled = vscode.workspace.getConfiguration('adoCode').get<string[]>('agents.enabled', []);
       enabled = migrateEnabledAgents(enabled);

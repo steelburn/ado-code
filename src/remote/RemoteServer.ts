@@ -251,7 +251,7 @@ export class RemoteServer {
   // ── request handling ──────────────────────────────────────────────────
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    let pathname = '/';
+    let pathname: string;
     try {
       const url = new URL(req.url ?? '/', 'http://remote.invalid');
       pathname = url.pathname;
@@ -357,7 +357,7 @@ export class RemoteServer {
       this.sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
-    let transcript: unknown = null;
+    let transcript: unknown;
     try {
       transcript = this.options.transcriptSnapshot ? this.options.transcriptSnapshot() : null;
     } catch {
@@ -387,7 +387,7 @@ export class RemoteServer {
       this.sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
-    let feed: unknown = null;
+    let feed: unknown;
     try {
       feed = this.options.toolSnapshot ? this.options.toolSnapshot() : null;
     } catch {
@@ -409,7 +409,7 @@ export class RemoteServer {
       this.sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
-    let files: unknown = null;
+    let files: unknown;
     try {
       files = this.options.filesSnapshot ? this.options.filesSnapshot() : null;
     } catch {
@@ -464,7 +464,7 @@ export class RemoteServer {
       this.sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
-    let runs: unknown = [];
+    let runs: unknown;
     try {
       runs = this.options.runSnapshot ? await this.options.runSnapshot() : [];
     } catch {
@@ -487,7 +487,7 @@ export class RemoteServer {
       return;
     }
     const empty = { goal: '', todos: [] as unknown[] };
-    let plan: any = empty;
+    let plan: any;
     try {
       plan = this.options.planSnapshot ? await this.options.planSnapshot() : empty;
     } catch {
@@ -505,7 +505,7 @@ export class RemoteServer {
       this.sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
-    let turn: unknown = null;
+    let turn: unknown;
     try {
       turn = this.options.turnSnapshot ? await this.options.turnSnapshot() : null;
     } catch {
@@ -524,7 +524,7 @@ export class RemoteServer {
       this.sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
-    let approvals: unknown = [];
+    let approvals: unknown;
     try {
       approvals = this.options.pendingApprovals ? await this.options.pendingApprovals() : [];
     } catch {
@@ -543,7 +543,7 @@ export class RemoteServer {
       this.sendJson(res, 400, { error: parsed.ok ? 'unexpected payload' : parsed.error });
       return;
     }
-    let valid = false;
+    let valid: boolean;
     try {
       valid = await this.options.verifyToken(parsed.value.value.t);
     } catch {

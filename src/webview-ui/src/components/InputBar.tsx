@@ -2,6 +2,7 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { Button } from './ui/Button';
 import { cn } from './ui/cn';
 import { vscode } from '../vscode';
+import { markStartupAfterPaint } from '../utils/perfMark';
 
 // ── Slash command definitions (mirrors src/shared/slashCommands.ts) ──
 interface SlashCommand {
@@ -93,6 +94,9 @@ export function InputBar({ mode, value, onValueChange, onSend, onStop, onClear, 
   const [showSlashDropdown, setShowSlashDropdown] = useState(false);
   const [slashStartPos, setSlashStartPos] = useState(0);
   const slashDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Composer on screen and accepting keystrokes: the end of the startup budget.
+  useEffect(() => { markStartupAfterPaint('input-ready'); }, []);
 
   // ── Image attachments ──
   const [images, setImages] = useState<ImageAttachment[]>([]);

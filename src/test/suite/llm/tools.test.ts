@@ -58,10 +58,13 @@ function makeExecutor(mode: 'inline' | 'plan' | 'act' | 'yolo' = 'inline', withA
 }
 
 suite('ToolExecutor security', () => {
-  test('allowlist: npm test passes; operator injection rejected', async () => {
+  test('allowlist: a multi-word allowlisted command passes; operator injection rejected', async () => {
     const ex = makeExecutor('act');
-    // npm test is multi-word → previously failed the regex; now allowed
-    const ok = await ex.execute('run_terminal_command', { command: 'npm test' });
+    // "git status" is a multi-word default allowlist entry → previously failed
+    // the regex; now allowed. It has to stay harmless, because the executor
+    // really spawns it: running "npm test" here re-enters the whole suite on a
+    // POSIX runner (npm is not spawnable on Windows, which hid the recursion).
+    const ok = await ex.execute('run_terminal_command', { command: 'git status' });
     // In a test env there's no workspace; execFile may fail to spawn, but the
     // ALLOWLIST check must have PASSED (we reach spawn, not a rejection).
     assert.ok(!String(ok).includes('not allowed'));

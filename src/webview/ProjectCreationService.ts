@@ -3648,7 +3648,7 @@ ${securityEnvLines().join('\n')}`
    */
   private readServiceTarget(root: string): ServiceTarget | { error: string } {
     const servicesDir = path.join(root, 'services');
-    let serviceDirs: string[] = [];
+    let serviceDirs: string[];
     try {
       serviceDirs = fs
         .readdirSync(servicesDir, { withFileTypes: true })
@@ -3721,7 +3721,7 @@ ${securityEnvLines().join('\n')}`
    */
   private nodeTsServicePlan(target: ServiceTarget, service: string): MonorepoPlan {
     const root = target.root;
-    let rootPkg: Record<string, any> = {};
+    let rootPkg: Record<string, any>;
     try {
       rootPkg = JSON.parse(this.readFileIfPresent(path.join(root, 'package.json')) ?? '{}');
     } catch {
@@ -3850,9 +3850,9 @@ ${securityEnvLines().join('\n')}`
     }
 
     // 1. plan the body — captured, nothing on disk yet
-    let bodyFiles: Record<string, string> = {};
-    let composeBlock = '';
-    let envKeys: string[] = [];
+    let bodyFiles: Record<string, string>;
+    let composeBlock: string;
+    let envKeys: string[];
     try {
       if (target.stack === 'node-ts') {
         const plan = this.nodeTsServicePlan(target, service);

@@ -234,7 +234,7 @@ export function extractDelegationSuggestion(
   const re = /##\s*SUGGEST_DELEGATION\s*\r?\n```(?:json)?\s*\r?\n([\s\S]*?)```/i;
   const m = text.match(re);
   if (!m) return { cleaned: text, suggestions: [] };
-  let suggestions: DelegationSuggestion[] = [];
+  let suggestions: DelegationSuggestion[];
   try {
     const parsed: unknown = JSON.parse(m[1].trim());
     const arr: unknown[] = Array.isArray(parsed) ? parsed : [parsed];

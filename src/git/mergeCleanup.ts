@@ -79,7 +79,7 @@ export async function probeMergeState(
     return { merged: prs.some(pr => pr.status === 'completed' && pr.mergeStatus === 'succeeded') };
   } catch (err) {
     const prCheckError = describePrCheckError(err);
-    let localMerged = false;
+    let localMerged: boolean;
     try {
       localMerged = deps.git.isBranchMerged ? await deps.git.isBranchMerged(run.branch) : false;
     } catch {

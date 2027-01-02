@@ -13,7 +13,8 @@ AI coding assistant with Azure DevOps integration
 - Testing is billed to the user in tokens: quote only the failing test and the head of its error, prefer one file or a `--grep <name>` filter over the whole suite, and never paste a full test log.
 - A red run already names the failing tests: read that block instead of re-running the suite to see the failure.
 - `npm run build:all` — Full build
-- `npm run lint` — Linting
+- `npm run lint` — Linting (host .ts + the .tsx webview sources; report only, exits 0)
+- `npm run lint:ratchet` — the lint gate: compares each rule's warning count with `scripts/lint-baseline.json` (split prod / webview / test) and fails when one goes up. A PR that raises a count edits the baseline in the same PR, which makes the increase visible in review.
 
 ## Project Structure
 - `dist/` — project directory

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { AgentRun } from '../agents/types';
 import { renderMarkdown } from './markdown';
+import { getNonce } from './webviewHtml';
 
 /** Human-friendly agent names (shared with AgentSummaryPanel). */
 export function agentDisplayName(agent: string): string {
@@ -88,7 +89,7 @@ export class AgentProgressPanel {
       { enableScripts: true, retainContextWhenHidden: true }
     );
 
-    panel.webview.html = AgentProgressPanel.renderHtml();
+    panel.webview.html = AgentProgressPanel.renderHtml(panel.webview);
     panel.onDidDispose(() => {
       AgentProgressPanel.panels.delete(panelId);
       AgentProgressPanel.pending.delete(panelId);
@@ -150,13 +151,16 @@ export class AgentProgressPanel {
     return `${icon} ${agentLabel}${wiLabel}`;
   }
 
-  private static renderHtml(): string {
+  static renderHtml(webview: vscode.Webview): string {
+    // Fresh nonce per render: the panel body is a log and a summary of agent
+    // CLI output, and its inline script must be the only script allowed to run.
+    const nonce = getNonce();
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: ${webview.cspSource}; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
   <title>Agent Progress</title>
   <style>
     :root {
@@ -300,7 +304,7 @@ export class AgentProgressPanel {
 
   <button class="jump-btn" id="jumpBtn" hidden>↓ Jump to bottom</button>
 
-  <script>
+  <script nonce="${nonce}">
     (function () {
       var vscode = acquireVsCodeApi();
       var MAX_LINES = 2000;

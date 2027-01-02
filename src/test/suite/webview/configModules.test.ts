@@ -148,3 +148,81 @@ suite('Configuration page — Stage 2 module split', () => {
     );
   });
 });
+
+// Multi-organization UI surfaces (work item H4, steps 7-8): the organization is
+// named and switchable where the user already is, not only in the palette.
+suite('organizations UI surfaces', () => {
+  const ORGS_INPUT = path.join(
+    REPO_ROOT,
+    'src/webview-ui/src/components/config/inputs/OrganizationsInput.tsx'
+  );
+  const SWITCHER = path.join(REPO_ROOT, 'src/webview-ui/src/components/OrgSwitcher.tsx');
+  const APP = path.join(REPO_ROOT, 'src/webview-ui/src/App.tsx');
+  const WELCOME = path.join(REPO_ROOT, 'src/webview-ui/src/components/WelcomeScreen.tsx');
+
+  test('every class the Organizations editor renders has a rule in the config stylesheet', () => {
+    // The editor shipped with nine unstyled class names: rows had no border, the
+    // two status spans ran together ("host: dev.azure.comPAT: none of its own…")
+    // and the remove button fell to its own line. A class with no rule is the bug.
+    const src = read(ORGS_INPUT);
+    const css = read(path.join(REPO_ROOT, 'src/webview-ui/src/components/config/styles.css'));
+    const used = Array.from(new Set(src.match(/config-[a-z0-9-]+/g) ?? []));
+    assert.ok(used.length > 0, 'the editor renders config-* classes');
+    const missing = used.filter(c => !css.includes('.' + c));
+    assert.deepStrictEqual(missing, [], `classes with no CSS rule: ${missing.join(', ')}`);
+  });
+
+  test('the Organizations editor fetches the project list of the organization the row names', () => {
+    const src = read(ORGS_INPUT);
+    assert.ok(/type: 'fetchOrgProjects'/.test(src), 'the row asks for ITS OWN organization projects');
+    assert.ok(/organizationId: org\.id/.test(src), 'naming it by id, never by label');
+    assert.ok(/orgProjectList/.test(src), 'the answer is routed back to the row');
+    assert.ok(/datalist/.test(src), 'the retrieved names are offered in the project field');
+    const hostHandler = read(path.join(REPO_ROOT, 'src/webview/handlers/config.ts'));
+    assert.ok(/fetchOrgProjects: async/.test(hostHandler), 'the host handles the message');
+  });
+
+  test('the Organizations editor marks the active entry and offers "Use in this workspace"', () => {
+    const src = read(ORGS_INPUT);
+    assert.ok(src.includes('Use in this workspace'), 'the editor offers switching to an entry');
+    assert.ok(/activeId/.test(src), 'the editor knows which entry is active');
+    assert.ok(src.includes('Active in this workspace'), 'the active entry carries a marker');
+  });
+
+  test('the Organizations editor says what a blank PAT means for that entry', () => {
+    const src = read(ORGS_INPUT);
+    assert.ok(src.includes('PAT: none of its own'), 'an entry without a PAT says so');
+    assert.ok(
+      /needs one unless it is a dev\.azure\.com org/.test(src),
+      'and says the global PAT is cloud-only'
+    );
+    assert.ok(!src.includes('Leave blank to use global PAT'), 'the cross-host fallback wording is gone');
+  });
+
+  test('the Organizations editor validates an entry before it can be saved', () => {
+    const src = read(ORGS_INPUT);
+    assert.ok(/function errorOf\(/.test(src), 'entries are validated before they can be saved');
+    assert.ok(/new URL\(/.test(src), 'the url is parsed, not interpolated into a request');
+  });
+
+  test('the chat header renders the organization switcher, which picks by id', () => {
+    const app = read(APP);
+    assert.ok(/OrgSwitcher/.test(app), 'App.tsx renders OrgSwitcher');
+    assert.ok(
+      /type: 'useOrganization'/.test(app),
+      'the header switch goes through the same message as the command'
+    );
+    const switcher = read(SWITCHER);
+    assert.ok(/currentId/.test(switcher), 'the switcher marks the current organization');
+  });
+
+  test('the wizard reports the host it actually contacts and offers the configured organizations', () => {
+    const src = read(WELCOME);
+    assert.ok(/wizardOrgHost/.test(src), 'the checking line derives the host from the picked entry');
+    assert.ok(!src.includes('Checking dev.azure.com/'), 'the hard-coded host is gone');
+    assert.ok(
+      /list="welcome-ado-organizations"/.test(src),
+      'the organization field is a picker over the configured list'
+    );
+  });
+});

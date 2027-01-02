@@ -1,0 +1,271 @@
+name: CI
+
+# The gates that can fail. Until this file only the version check ran on a pull
+# request: the type check, the headless suite, the committed webview bundle and
+# the packaged .vsix were enforced by whoever remembered to run them locally.
+#
+# No `paths:` filter on purpose, for the reason version-check.yml gives — a
+# path-filtered workflow never reports a status for the PRs it skips, so a
+# required check would block those PRs forever instead of guarding them.
+#
+# Read-only: no job here writes to the repository, posts a comment or publishes.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push supersedes the in-flight run for the same ref.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # husky's `prepare` hook installs git hooks; pointless on a throwaway runner.
+  HUSKY: '0'
+
+jobs:
+  typecheck-and-lint:
+    name: typecheck + lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20 (root npm cache)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # `npm run compile` is `tsc -p ./` — the type check. The esbuild bundle is
+      # not needed for it and is not built here.
+      - name: Type check
+        run: npm run compile
+
+      # The ratchet, not plain `npm run lint`: lint prints its warnings and
+      # exits 0 whatever they are. This compares every rule's count against
+      # scripts/lint-baseline.json, so 305 warnings cannot become 400 unnoticed.
+      - name: Lint ratchet
+        run: npm run lint:ratchet
+
+      # Same reasoning as the test job's self-test: a gate nobody has watched
+      # fail is an assumption. Add two new any-typed lines to a production file, require
+      # the ratchet to report exactly exit 1, and restore the file from an EXIT
+      # trap so the mutation is undone whether the step passes or fails.
+      - name: Self-test — the lint ratchet must reject a new warning
+        run: |
+          set -euo pipefail
+          target="src/shared/safeLink.ts"
+          backup="$(mktemp)"
+          trap 'cp "$backup" "$target"; rm -f "$backup"' EXIT
+          cp "$target" "$backup"
+          printf '\n// injected by the CI self-test step — never real code\nexport const __ratchetSelfTest = (x: any): any => x;\n' >> "$target"
+          # Invoked via node (not npm run) and asserted to be EXACTLY 1: a
+          # crashing script (2 from the ratchet's own guard, 127, …) must not be
+          # scored as an enforcement pass.
+          set +e
+          output="$(node scripts/lint-ratchet.js 2>&1)"
+          status=$?
+          set -e
+          echo "$output"
+          if [ "$status" -ne 1 ]; then
+            echo "::error title=Lint ratchet is not enforcing the baseline::expected exit 1 on an added warning, got $status"
+            exit 1
+          fi
+          case "$output" in
+            *FAILED*) ;;
+            *)
+              echo "::error title=Lint ratchet rejection is opaque::exit 1 without saying which rule went up"
+              exit 1
+              ;;
+          esac
+          echo "Gate correctly rejected the injected warning (exit 1)."
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20 (root npm cache)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # `npm test` is node scripts/test.js: it compiles with tsc itself (so the
+      # job must not also run `npm run compile`) and runs the mocha suites
+      # against scripts/vscode-stub.js — no VS Code download, no display. Do not
+      # switch this to --host.
+      - name: Run the suite
+        run: npm test
+
+      # A gate that always exits 0 is worse than no gate — it looks like
+      # coverage. Inject a deliberately failing test, run the runner, and require
+      # it to report exactly exit 1. The file is removed by an EXIT trap, so the
+      # mutation is undone whether the step passes or fails.
+      - name: Self-test — the suite gate must reject a failing test
+        run: |
+          set -euo pipefail
+          target="out/test/suite/ci-selftest.test.js"
+          trap 'rm -f "$target"' EXIT
+          cat > "$target" <<'EOF'
+          const assert = require('assert');
+
+          suite('CI self-test', () => {
+            test('ci-self-test must fail on purpose', () => {
+              assert.strictEqual(1, 2, 'injected by the CI self-test step — never a real test');
+            });
+          });
+          EOF
+          grep -q 'ci-self-test must fail on purpose' "$target" || {
+            echo "::error::self-test setup failed — could not write $target"
+            exit 1
+          }
+          # Invoked via `node` (not `npm test`) and asserted to be EXACTLY 1: a
+          # crashing or missing runner (127, 2, …) must not be scored as a pass.
+          set +e
+          output="$(node scripts/test.js --no-compile --grep 'ci-self-test' 2>&1)"
+          status=$?
+          set -e
+          echo "$output"
+          if [ "$status" -ne 1 ]; then
+            echo "::error title=Test gate is not enforcing failures::expected exit 1 on a deliberately failing test, got $status"
+            exit 1
+          fi
+          echo "Gate correctly rejected the deliberately failing test (exit 1)."
+
+  webview-bundle:
+    name: webview bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20 (root npm cache)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Set up Node 20 (webview-ui npm cache)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src/webview-ui/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install webview dependencies
+        working-directory: src/webview-ui
+        run: npm ci
+
+      # The check rebuilds the bundle itself (webpack --mode production) and
+      # compares it with the committed bytes, so this job does not also run
+      # `npm run build:webview` — that would build the bundle twice. Exit 1 means
+      # stale, exit 2 means the build itself failed.
+      - name: Committed bundle must match a fresh build
+        run: node scripts/check-webview-bundle.js
+
+      # Same reasoning as the test job's self-test: mutate a source file without
+      # rebuilding and require the gate to notice. A comment would be stripped by
+      # the minifier, so the mutation is a statement that survives into the
+      # bundle — an append that compiles to nothing would prove nothing.
+      - name: Self-test — the freshness gate must reject a stale bundle
+        run: |
+          set -euo pipefail
+          target="src/webview-ui/src/index.tsx"
+          backup="$(mktemp)"
+          cp "$target" "$backup"
+          trap 'cp "$backup" "$target"; rm -f "$backup"' EXIT
+          printf '\n(window as any).__adoCiSelfTest = "ci-self-test";\n' >> "$target"
+          grep -q '__adoCiSelfTest' "$target" || {
+            echo "::error::self-test setup failed — could not mutate $target"
+            exit 1
+          }
+          set +e
+          output="$(node scripts/check-webview-bundle.js 2>&1)"
+          status=$?
+          set -e
+          echo "$output"
+          if [ "$status" -ne 1 ]; then
+            echo "::error title=Freshness gate is not enforcing the bundle::expected exit 1 on a mutated source, got $status"
+            exit 1
+          fi
+          echo "Gate correctly rejected the stale bundle (exit 1)."
+
+  package:
+    name: vsix package + smoke
+    # windows-latest, not ubuntu-latest: scripts/smoke-vsix.js boots a real
+    # Extension Development Host through @vscode/test-electron, which needs a
+    # desktop session — on Linux that means an X server and --no-sandbox — and
+    # the script's probe for an installed VS Code plus scripts/package.js's
+    # `.cmd` shell shim are the Windows paths this repo is developed on. Dropping
+    # the gate was the alternative and it is not one: a .vsix that does not
+    # launch is the single failure the other three jobs cannot see.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20 (root npm cache)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Set up Node 20 (webview-ui npm cache)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src/webview-ui/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install webview dependencies
+        working-directory: src/webview-ui
+        run: npm ci
+
+      # Same build as `npm run build:webview` minus its `npm install`, which the
+      # `npm ci` above already did (and did reproducibly, from the lockfile).
+      - name: Build the webview bundle
+        working-directory: src/webview-ui
+        run: npm run build
+
+      # scripts/package.js shells out to `vsce`, which is not a dependency of
+      # this repo — the packaging machine is expected to have it.
+      - name: Install vsce
+        run: npm install -g @vscode/vsce
+
+      # scripts/package.js step 1/5 runs check-version, tsc and scripts/build.js
+      # itself, so this job does not also run `npm run compile` and
+      # `npm run bundle` — both would build twice.
+      - name: Package the .vsix
+        run: npm run package:vsix
+
+      # Payload assertions plus one launch of the packed extension in a real
+      # Extension Development Host. Picks up the .vsix packaged above.
+      - name: Smoke-test the .vsix
+        run: npm run smoke:vsix

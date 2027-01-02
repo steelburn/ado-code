@@ -2,6 +2,7 @@ import { AdoWorkItem, WiqlResult, AdoComment } from './types';
 import { markdownToHtml } from './markdownToHtml';
 import { normalizeWorkItemContent } from '../shared/workItemContent';
 import { toFetchError } from '../shared/netErrors';
+import { ADO_CLOUD_HOST, cloudBaseUrl, isDevAzureHost, isValidOrgSlug, parseAbsoluteUrl } from '../config/orgIdentity';
 
 const GA_VERSION = '7.1';
 const PREVIEW_VERSION = '7.1-preview.4';
@@ -116,39 +117,72 @@ export class AdoClient {
   private headers: Record<string, string>;
   // Profile "me" lives on the vssps host (cloud) or the server root (on-prem).
   private profileBaseUrl: string;
+  /** Non-empty: every request is refused with this message. See AdoClient.unavailable(). */
+  private unavailableReason = '';
 
-  constructor(organization: string, pat: string, serverUrl?: string) {
-    if (!organization || !pat) {
-      throw new Error('AdoClient requires organization and PAT');
+  constructor(organizationId: string, pat: string, baseUrl?: string) {
+    if (!organizationId) {
+      throw new Error('AdoClient requires an organization id');
     }
-    // Q2 resolution: serverUrl (on-prem ADO Server) wins when provided;
-    // otherwise build the cloud URL from the org name.
-    const trimmed = serverUrl?.trim();
-    this.baseUrl = trimmed
-      ? trimmed.replace(/\/+$/, '')
-      : `https://dev.azure.com/${organization}`;
-    // LIVE-TEST FIX: profile "me" lives on the vssps host for CLOUD orgs
-    // (dev.azure.com / *.visualstudio.com); on-prem ADO Server keeps it under
-    // the server root. Truthiness of serverUrl is NOT enough to tell them
-    // apart — createServices always passes active.url, which falls back to
-    // the cloud URL (https://dev.azure.com/{org}), so the old check sent
-    // getMe() to dev.azure.com → 404 → Take Ownership always failed
-    // (verified live: dev.azure.com/_apis/profile/profiles/me = 404,
-    // vssps.dev.azure.com/... = 200). Match the HOST instead.
-    let host = '';
-    try { host = new URL(this.baseUrl).hostname; } catch { /* unparseable */ }
-    const isCloud = !trimmed
-      || host === 'dev.azure.com'
-      || host.endsWith('.visualstudio.com');
-    this.profileBaseUrl = isCloud
-      ? `https://vssps.dev.azure.com/${organization}`
-      : this.baseUrl;
-    const encodedPat = Buffer.from(`:${pat}`).toString('base64');
+    // A URL is never built from an arbitrary string (a label may hold spaces or
+    // slashes): an explicit base url must be an absolute http(s) URL, and the
+    // cloud fallback is built from the organization ID — which must be a slug.
+    const explicit = baseUrl?.trim();
+    if (explicit && !parseAbsoluteUrl(explicit)) {
+      throw new Error(`AdoClient: "${explicit}" is not an absolute http(s) organization url`);
+    }
+    if (!explicit && !isValidOrgSlug(organizationId)) {
+      throw new Error(
+        `AdoClient: "${organizationId}" is not a usable organization id — pass the organization's resolved url instead of a label`,
+      );
+    }
+    this.baseUrl = explicit ? explicit.replace(/\/+$/, '') : cloudBaseUrl(organizationId);
+
+    // A PAT that was never entered for this organization is not a credential.
+    // With none, the client sends NO Authorization header and issues NO request:
+    // the caller gets an actionable message instead of a 401 from a host the
+    // token was never meant for.
+    const token = (pat ?? '').trim();
+    if (!token) {
+      this.unavailableReason = `no PAT for organization "${organizationId}" — set one in Configuration → Organizations`;
+    }
     this.headers = {
-      'Authorization': `Basic ${encodedPat}`,
+      ...(token ? { 'Authorization': `Basic ${Buffer.from(':' + token).toString('base64')}` } : {}),
       'Content-Type': 'application/json',
       'Accept': 'application/json',
-    };
+    } as Record<string, string>;
+
+    // Profile "me" lives on the vssps host for CLOUD orgs (dev.azure.com /
+    // *.visualstudio.com); on-prem ADO Server keeps it under the server root.
+    // Truthiness of a server url is NOT enough to tell them apart, so match the
+    // host of the RESOLVED base url — never a name spliced into a host.
+    let host = '';
+    try { host = new URL(this.baseUrl).hostname; } catch { /* handled below */ }
+    if (isDevAzureHost(host)) {
+      const path = new URL(this.baseUrl).pathname.replace(/\/+$/, '');
+      this.profileBaseUrl = `https://vssps.${ADO_CLOUD_HOST}${path}`;
+    } else if (/^[^.]+\.visualstudio\.com$/i.test(host)) {
+      this.profileBaseUrl = this.baseUrl.replace(
+        /\/\/([^./]+)\.visualstudio\.com/i,
+        '//$1.vssps.visualstudio.com',
+      );
+    } else {
+      this.profileBaseUrl = this.baseUrl;
+    }
+  }
+
+  /**
+   * A client that refuses every request with `reason`: the active organization
+   * cannot be resolved (its binding is gone, its url is unusable, it has no PAT).
+   * Nothing is sent to any host.
+   */
+  static unavailable(reason: string): AdoClient {
+    const client = Object.create(AdoClient.prototype) as AdoClient;
+    client.baseUrl = '';
+    client.profileBaseUrl = '';
+    client.headers = {};
+    client.unavailableReason = reason;
+    return client;
   }
 
   async getWorkItemsAssignedTo(
@@ -895,6 +929,11 @@ export class AdoClient {
    * so the caller (and the UI) can recover instead of waiting forever.
    */
   private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+    // No credential for this organization (or no usable organization): refuse
+    // here, where every request passes, and send nothing anywhere.
+    if (this.unavailableReason) {
+      throw new Error(this.unavailableReason);
+    }
     const timeoutMs = AdoClient.requestTimeoutMs;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -902,7 +941,7 @@ export class AdoClient {
       return await fetch(url, { ...init, signal: controller.signal });
     } catch (err) {
       if (controller.signal.aborted) {
-        throw new Error(`ADO request timed out after ${Math.round(timeoutMs / 1000)}s`);
+        throw new Error(`ADO request timed out after ${Math.round(timeoutMs / 1000)}s`, { cause: err });
       }
       // A bare `fetch` failure is undici's opaque "fetch failed": the real
       // reason (DNS, TLS, refused, dropped socket) hides on `error.cause`, so

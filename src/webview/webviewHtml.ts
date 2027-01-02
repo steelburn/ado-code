@@ -44,7 +44,7 @@ export function buildWebviewHtml(
 </html>`;
 }
 
-function getNonce(): string {
+export function getNonce(): string {
   const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   let text = '';
   for (let i = 0; i < 32; i++) {

@@ -89,6 +89,29 @@ async function reviewChange(
 }
 
 /**
+ * The path list the review gate should look at. Without a host resolver it is
+ * exactly what the file tools named; with one it is the touched paths plus
+ * whatever the worktree changed since the turn-start baseline — a shell command
+ * mutates files without naming any. Never throws: an unresolvable list falls
+ * back to the touched paths, because the gate can never make a turn worse.
+ */
+async function resolveReviewFiles(
+  options: { resolveReviewPaths?: (touched: readonly string[]) => Promise<readonly string[]> },
+  touched: readonly string[],
+): Promise<string[]> {
+  if (!options.resolveReviewPaths) {
+    return [...touched];
+  }
+  try {
+    const resolved = await options.resolveReviewPaths(touched);
+    return Array.isArray(resolved) ? [...resolved] : [...touched];
+  } catch (err) {
+    logger.warn(`agentic: review path resolution failed, reviewing the touched paths only: ${err instanceof Error ? err.message : String(err)}`);
+    return [...touched];
+  }
+}
+
+/**
  * User-turn appended as the final message when the model exhausts its
  * iteration budget mid-work or is halted due to a repetitive loop. It must STOP calling tools and write its final
  * reply: acknowledging the limit/loop, summarizing progress, and stating what
@@ -375,6 +398,11 @@ export interface AgenticProgressUpdate {
    *  the host renders it as the reply, not as thinking. */
   text?: string;
   final?: boolean;
+  /** The text is a completion the diff review gate sent BACK for a correction,
+   *  so it is NOT the answer this turn ends with. Hosts keep it and show it in
+   *  front of the post-review text — that one only discusses the defect the
+   *  reviewer named, never the user's actual request. */
+  retractedCompletion?: boolean;
   /** A user steering message injected into this iteration. The user typed it
    *  while the run was in flight and chose "steer", so it is appended as a
    *  `user` turn for the NEXT round-trip instead of aborting the run. */
@@ -383,6 +411,11 @@ export interface AgenticProgressUpdate {
   tool?: { id: string; name: string; args: Record<string, any> };
   /** A previously-started tool finished — hosts flip its card to completed. */
   toolResult?: { id: string; name: string; content: string };
+  /** Model round-trip (iteration) that just started, 1-based. Emitted once per
+   *  iteration so a host can show turn progress (e.g. "Turns: 3/100"). */
+  iteration?: number;
+  /** The turn's iteration budget that `iteration` above counts against. */
+  maxIterations?: number;
 }
 
 /**
@@ -587,6 +620,15 @@ export async function runAgenticChat(
     // optionally which model answers it.
     reviewContext?: ReviewContext;
     reviewModel?: string;
+    // Turn-start baseline for the review diff. A shell command mutates files
+    // without naming them in a file-tool call, so `filesTouched` alone cannot
+    // see what a terminal turn changed: the host snapshots the worktree when the
+    // loop starts (captureReviewBaseline) and hands the full review path list
+    // back through `resolveReviewPaths` — the touched paths plus everything that
+    // changed since. Both are optional; without them the gate reviews exactly
+    // `filesTouched`, as before.
+    captureReviewBaseline?: () => Promise<void>;
+    resolveReviewPaths?: (touched: readonly string[]) => Promise<readonly string[]>;
     // Per-run ceilings: a maximum of estimated tokens and of wall-clock seconds
     // for THIS turn. 0 / absent = no ceiling (the default), so behaviour is
     // unchanged unless the user configures a budget.
@@ -628,6 +670,16 @@ export async function runAgenticChat(
   // WRONG, never a turn that already used up the user's budget.
   let reviewBonus = 0;
   let reviewUsed = false;
+  // Turn start for the review gate: whatever the worktree changes from here on
+  // is this turn's work — including a file a shell command wrote, which names
+  // no path and so never reaches `filesTouched`.
+  if (options?.reviewDiff && options.captureReviewBaseline) {
+    try {
+      await options.captureReviewBaseline();
+    } catch (err) {
+      logger.warn(`agentic: review baseline capture failed, reviewing touched paths only: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
   const toolUseCounts = new Map<string, { count: number; errors: number }>();
   const filesTouched: string[] = [];
   let blockedCallsTotal = 0;
@@ -669,6 +721,9 @@ export async function runAgenticChat(
     // still cost the turn a request, and `signals.iterations` is what the outcome
     // counters and the subagent report read.
     signals.iterations++;
+    // Live turn counter: emitted BEFORE the round-trip so a host (the status
+    // bar) shows the turn's progress while the model is still thinking.
+    onProgress?.({ iteration: signals.iterations, maxIterations });
     // Steering: user messages typed while this run was in flight are drained
     // at the top of every iteration and appended as a `user` turn, so the
     // model sees them on its NEXT round-trip. This deliberately does NOT abort
@@ -705,23 +760,31 @@ export async function runAgenticChat(
     // harness could not see. It fires at most once per turn, and only an
     // actionable revise changes anything: no diff, an abort, a provider error or
     // an unparseable verdict all fall through to the ordinary finish.
-    if (finished && !reviewUsed && options?.reviewDiff && filesTouched.length > 0 && !!text) {
-      reviewUsed = true;
-      const resume = await reviewChange(client, messages, signal, options.reviewDiff, filesTouched, signals, {
-          context: options.reviewContext,
-          model: options.reviewModel,
-        });
-      // A diff review is one of the most expensive requests a turn makes, so
-      // its round-trip is charged as well.
-      budget.charge(countMessageTokens(messages), countTokens(resume ?? ''));
-      if (resume) {
-        // The proposed completion is thinking, not the answer — sending it as
-        // final would hand the user a reply the loop is about to contradict.
-        onProgress?.({ text, final: false });
-        messages.push({ role: 'assistant', content: text });
-        messages.push({ role: 'user', content: resume });
-        reviewBonus += REVIEW_BONUS_ITERATIONS;
-        continue;
+    if (finished && !reviewUsed && options?.reviewDiff && !!text) {
+      // `filesTouched` only knows the paths a file tool named. The host adds the
+      // ones the worktree changed since the turn-start baseline, so a turn that
+      // edited through a shell command is reviewed instead of silently passing.
+      const reviewFiles = await resolveReviewFiles(options, filesTouched);
+      if (reviewFiles.length > 0) {
+        reviewUsed = true;
+        const resume = await reviewChange(client, messages, signal, options.reviewDiff, reviewFiles, signals, {
+            context: options.reviewContext,
+            model: options.reviewModel,
+          });
+        // A diff review is one of the most expensive requests a turn makes, so
+        // its round-trip is charged as well.
+        budget.charge(countMessageTokens(messages), countTokens(resume ?? ''));
+        if (resume) {
+          // The proposed completion is not the answer — the loop is about to
+          // change it. Send it flagged as RETRACTED (not plain thinking text):
+          // the host shows it IN FRONT of the post-review answer, which on its
+          // own only talks about the defect the reviewer named.
+          onProgress?.({ text, final: false, retractedCompletion: true });
+          messages.push({ role: 'assistant', content: text });
+          messages.push({ role: 'user', content: resume });
+          reviewBonus += REVIEW_BONUS_ITERATIONS;
+          continue;
+        }
       }
     }
 

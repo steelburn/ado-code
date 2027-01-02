@@ -94,10 +94,22 @@ export type WebviewToExtensionMessage =
   | { type: 'moveChatToSidebar' }
   | { type: 'cycleMode' }
   | { type: 'selectMode'; mode: 'inline' | 'plan' | 'act' | 'yolo' }
-  | { type: 'fetchProjects'; organization?: string; pat?: string }
-  | { type: 'validateAdo'; organization?: string; pat?: string }
+  // `organizationId` is the configured entry's id — the wizard's Organization
+  // field is a picker over the configured organizations, so it names one by id
+  // and the client is built from that entry's RESOLVED url (never by a label).
+  | { type: 'fetchProjects'; organizationId?: string; organization?: string; pat?: string }
+  // Per-organization project list for the Configuration page rows: a row may
+  // name an organization that is NOT the one this workspace is bound to.
+  | { type: 'fetchOrgProjects'; organizationId?: string; organization?: string; pat?: string; force?: boolean }
+  | { type: 'validateAdo'; organizationId?: string; organization?: string; pat?: string }
   | { type: 'fetchModels'; provider?: string; apiUrl?: string; apiKey?: string }
-  | { type: 'selectProject'; projectName: string }
+  // A project belongs to the organization it was listed for: the message carries
+  // that organization, and one naming a stale org is ignored (never written).
+  | { type: 'selectProject'; projectName: string; organizationId?: string }
+  // Make an organization the active one for this workspace — the Configuration
+  // page, the chat header and the work-items view all go through this one host
+  // call, so header, tree, chat and ADO client cannot disagree.
+  | { type: 'useOrganization'; organizationId: string }
   // Input-bar tools: inject active-editor context / attach a file into the draft
   | { type: 'getEditorContext' }
   | { type: 'pickFiles' }
@@ -165,6 +177,10 @@ export type WebviewToExtensionMessage =
   // Row checkboxes are view state, not draft state: the webview reports them
   // and the host persists them so a reload restores the review selection.
   | { type: 'draftQueueSelection'; ids: string[] }
+  // Startup budget: the webview reports its own milestones (script parsed,
+  // first paint, composer ready) so `time to usable chat` is measurable from
+  // the ADO Code output channel. `ms` is milliseconds since navigation start.
+  | { type: 'perfMark'; name: string; ms: number }
   // enter.ne1.dev LLM portal (Setup Wizard + Configuration page)
   | EnterPortalRequestMessage;
 
@@ -234,6 +250,7 @@ export type ExtensionToWebviewMessage =
   | { type: 'taskReplies'; workItemId: number; comments: WorkItemComment[] }
   // Project selection
   | { type: 'projectList'; projects: Array<{ id: string; name: string; state: string }> }
+  | { type: 'orgProjectList'; organizationId?: string; projects: Array<{ id: string; name: string; state: string }>; error?: string; cached?: boolean; elapsedMs?: number }
   | { type: 'adoValidation'; ok: boolean; organization?: string; projectCount?: number; error?: string }
   // Open the in-webview Configuration page (host-side trigger, e.g. from the
   // chat kebab "Configuration…" menu item).
@@ -348,6 +365,10 @@ export interface WorkItemSummary {
   // True when the item is NOT part of the base query (assigned/unassigned)
   // but was pulled in by hierarchy expansion (parent/child of a base item).
   isContext?: boolean;
+  /** Organization the item was read from. A work item ID is per-org. */
+  orgId?: string;
+  /** Label of that organization, for display. */
+  orgName?: string;
 }
 
 export interface WorkItemDetail extends WorkItemSummary {
@@ -381,12 +402,35 @@ export interface WorkItemContext {
   acceptanceCriteria?: string;
   tags?: string;
   comments?: Array<{ author: string; text: string; date?: string }>;
+  /** Organization this work item was read from (a work item ID is per-org). */
+  orgId?: string;
+  /** Label of that organization, for display. */
+  orgName?: string;
 }
 
 export interface ExtensionConfig {
   // M-10 fix: mirror the FULL Task 5 settings surface (no drift).
-  organizations: Array<{ name: string; url: string; project: string }>;
+  organizations: Array<{ id?: string; name: string; url: string; project: string }>;
   adoOrganization: string;
+  /** Id of the organization this workspace is bound to ('' on the legacy path). */
+  adoOrganizationId?: string;
+  /** The RESOLVED base url the extension is talking to — never built from a label. */
+  adoOrganizationUrl?: string;
+  /** Host of `adoOrganizationUrl`. */
+  adoOrganizationHost?: string;
+  /** The workspace binding names an organization the list no longer has. */
+  adoOrganizationBoundGone?: boolean;
+  /** Why the active organization cannot be used (no url, no PAT for its host). */
+  adoOrganizationError?: string;
+  /** The configured organizations, for the header switcher. */
+  adoOrganizations?: Array<{
+    id: string;
+    name: string;
+    project: string;
+    host: string;
+    /** Whether a per-organization PAT is stored for this entry (H1). */
+    hasPat?: boolean;
+  }>;
   adoProject: string;
   adoServerUrl: string;
   adoPat: string;
@@ -443,6 +487,13 @@ export interface Session {
   id: string;
   /** Display name (auto-generated from first user message, or user-set) */
   name: string;
+  /**
+   * Organization this session's work item belongs to. Like `project`, it is
+   * display/ownership metadata and NOT part of the persistence key: the session
+   * stays listed after a switch, but reopening it must not re-target its work
+   * item onto another organization.
+   */
+  orgId?: string;
   /** ISO date string */
   createdAt: string;
   /**

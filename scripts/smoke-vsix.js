@@ -278,7 +278,15 @@ function assertPayload(root, extraction, vsixAbs) {
     'CHANGELOG.md',
     'LICENSE.txt', // vsce renames LICENSE on the way into the archive; see SHIP_FILES in scripts/package.js
   ];
-  const missing = required.filter((rel) => !files.includes(rel) && !(rel === 'LICENSE.txt' && files.includes('LICENSE')));
+  // vsce owns the case of the docs it copies in: 2.x kept README.md / CHANGELOG.md,
+  // 4.x lowercases them to readme.md / changelog.md. Compare case-insensitively so
+  // the gate does not depend on which vsce packaged the archive.
+  const present = new Set(files.map((rel) => rel.toLowerCase()));
+  const missing = required.filter((rel) => {
+    const lower = rel.toLowerCase();
+    if (present.has(lower)) return false;
+    return !(lower === 'license.txt' && present.has('license'));
+  });
   check('required files are present', missing.length === 0, missing.length ? `missing: ${missing.join(', ')}` : required.join(', '));
 
   // Anything listed here either ships a dependency tree, exposes sources, or

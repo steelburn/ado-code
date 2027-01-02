@@ -2,6 +2,231 @@
 
 All notable changes to ADO Code will be documented in this file.
 
+## [0.8.15] - 2026-12-31
+
+### Performance
+- **The composer no longer waits for the config message.** `App.tsx` returned a startup spinner until
+  `config` arrived, and `input-ready` is the `InputBar` mount effect — so a measured
+  `chat(config): getConfig answered in 1.3ms` still left the webview's own `config` mark at 905 ms
+  (~550 ms after the `bundle` mark) with `input-ready` in the same millisecond. The chat shell now
+  renders regardless — every `config` read in it is optional-chained — so the conversation and the
+  composer mount at the first paint and the organization/project/model selectors fill in when the
+  config message lands. The 3-second `startupSlow` recovery UI (retry the config request, What's
+  New, open the log, reload window) survives as a `startup-pending-banner` above the conversation
+  instead of replacing the whole view.
+  `src/test/suite/shared/startupPerfArtifacts.test.ts` asserts the shell is never gated on
+  `!config` and that no bare `config.x` access remains in it.
+- **The chat is usable about 1.5 seconds after its HTML is posted: conversation drawn, composer
+  accepting keystrokes.**
+  Measured in a launched Extension Development Host seeded with a copy of a real profile (20
+  sessions, 13.9 MB `workspaceState`, 3.1 MB / 24-file session mirror) and a cold webview code
+  cache: HTML posted 8.6 ms after the view resolved, the host's conversation post at 722.9 ms, then
+  in-webview `bundle` 651.7 ms, `first-paint` 733.3 ms, `input-ready` 1020.3 ms and `conversation`
+  1441.0 ms — **1484 ms** from HTML to a usable input box and **1756 ms** to the conversation
+  painted. With a warm cache the same marks read 1587 ms / 1177 ms.
+- **That budget starts at the HTML post, not at the reload.** A full window reload of the same
+  profile measured **9.3 s** and then **10.6 s** from extension-host process start to a typeable
+  composer, of which extension code is ~2.1 s (activation 1208.7 ms, webview script eval plus first
+  paint 341.9 ms, composer 563 ms). The rest is VS Code booting the host (3.5 s) and bringing up
+  the restored editor-tab webview (3.7 s between `chat(editor): webview html posted` and
+  `bundle`), where no extension code runs. More samples are needed before treating that bring-up
+  time as a fixed cost.
+- **Secret hydration no longer serializes the activation path.** `SecretCache.hydrate()` awaited
+  each `secrets.get()` in turn; it now issues them in parallel. Two consecutive reloads of the same
+  profile measured the secrets step at 1815.0 ms to 607.3 ms and the whole `activate()` body at
+  2003.6 ms to 1208.7 ms.
+- **The restored editor-tab chat is on the same timeline as the sidebar view.** `attachEditorPanel()`
+  posted its HTML without recording when, so every webview mark reported "-1ms after html". It now
+  sets the anchor and logs `chat(editor): webview html posted in Xms`; `activate()` logs an
+  `activate(step)` mark for module-eval offset, secrets and org migration, and the `getConfig`
+  handler logs `chat(config): getConfig answered in Xms`.
+- **Mermaid is no longer parsed at startup.** `src/webview-ui/src/utils/mermaidLazy.ts` puts the
+  library behind a dynamic `import()` guarded by the same ` ```mermaid ` predicate the renderer
+  uses, so the ~1 MB mermaid + d3 + roughjs graph is its own chunk and no longer blocks the first
+  paint of a conversation that contains no diagram. `MessageList`, `MarkdownRenderer` and
+  `TaskDetailPanel` now call `renderMermaidBlocks`.
+- **The webview's opening messages are no longer dropped.** `resolveWebviewView` registers
+  `webview.onDidReceiveMessage` before its first `await` — it used to be the last thing in the
+  method, after session I/O and an awaited `restoreActiveWorkItemDetail()` ADO round-trip — so a
+  fast webview's `getConfig` / `listSessions` went unhandled and the panel sat on the startup
+  spinner. `restoreActiveWorkItemDetail()` is now fire-and-forget.
+- **Startup is verifiable from the logs.** The webview reports one-shot `perfMark` milestones
+  (`bundle` synchronously at script evaluation, then `first-paint`, `config`, `conversation`,
+  `input-ready`, each after a double `requestAnimationFrame` so it marks a painted frame) and the
+  host logs them on one timeline with
+  its own marks: `chat(paint): input-ready 1020.3ms in webview, 1484ms after html` next to
+  `chat(resolve): conversation posted in 722.9ms`. Setting `ADO_CODE_LOG_FILE` mirrors the
+  **ADO Code** output channel to a file (`src/services/logger.ts`), which is what makes the timings
+  readable from an automated run. `src/test/suite/shared/startupPerfArtifacts.test.ts` guards the
+  whole chain (shared message type → webview sender → host handler → `reportWebviewPerf`) and the
+  lazy-mermaid imports below, so neither can be dropped silently.
+- **A window reload now leaves a timing trace on disk.** `logger.perf()` prefixes every startup
+  milestone with the offset since the extension host started and mirrors it to
+  `<globalStorage>/startup-perf.log` (the last 60 lines are kept, so a reload can be compared
+  against the one before) — the output channel alone is only readable inside the running window,
+  and the file sink needs `ADO_CODE_LOG_FILE` set before launch.
+
+### Security
+- **An organization is an identity, not a label — no request or write can reach the wrong one.**
+  The active organization is now an id, not the `organizations` entry’s display label: an entry
+  carries `id` (derived once from its url’s host + path, else the lowercased name, and written
+  back), the workspace binding is one object (`adoCode.activeOrgBinding = { orgId, project }`),
+  duplicate labels are allowed while duplicate ids are deduped on read, and a binding naming an
+  entry that is no longer configured reports that the bound organization is no longer configured
+  and resolves no url, instead of 404ing against one built from the dead label
+  (`src/config/orgIdentity.ts`). A url is never built from a label: an entry’s own `url` must be
+  an absolute http(s) URL, a cloud url comes from the id, `profileBaseUrl` follows the same
+  resolution, and the global `adoCode.adoServerUrl` no longer applies to array entries. The global
+  PAT pairs only with the host it was entered for — an entry with its own url and no PAT of its
+  own reports the missing PAT instead of sending the global token to another server. Organization
+  and project resolve as one pair (writing the org resets the project to the new org’s default; a
+  `selectProject` for a stale org is refused), `setActiveOrganization` writes the binding before
+  firing `onDidChangeActiveOrg` — the single rebuild point for the client, the org+project-keyed
+  states cache, the cached display name, the active work item, the tree and the webview config —
+  and the AdoClient is resolved per access instead of snapshotted at container build. Every
+  persisted work-item reference (session, agent run, draft, tree node, active work item) carries
+  its org id behind one guard that refuses a write from another organization, naming both.
+- **The ADO PAT and the LLM API key moved to VS Code secret storage.**
+  `adoCode.adoPat` and `adoCode.llmApiKey` are now `machine`-scoped placeholders backed by
+  `SecretStorage` (`src/config/secretStore.ts`): the token lives in the OS keyring, the setting
+  holds an empty string so a settings file can no longer leak it and Settings Sync no longer
+  carries it, and the value is never sent to a webview. A pre-existing `settings.json` value is
+  migrated once at activation (`src/config/secretMigration.ts`) and removed from the scope that
+  held it — a value the user already re-authenticated in the keyring wins over the stale setting,
+  and a PAT migrated out of a workspace settings file logs an explicit rotate-it warning. The
+  deprecated `adoCode.organizations[].pat` entries become per-organization secrets and are removed
+  when an organization is dropped. Credential writes go through one adapter (`persistSetting`),
+  so a blank field means "unchanged" for every writer.
+- **Markdown → HTML no longer trusts the link target.**
+  Both converters (`src/ado/markdownToHtml.ts`, `src/webview/markdown.ts`) now escape `"` and
+  `'` in addition to `&`, `<` and `>`, and emit an anchor only when `isSafeLinkTarget`
+  (`src/shared/safeLink.ts`) accepts the target — a parsed scheme limited to
+  `http:`/`https:`/`mailto:`, so `javascript:`, `vbscript:`, `data:`, protocol-relative and
+  attribute-breaking targets render as plain text. A label can no longer break out of its anchor.
+- **ADO rich-text field HTML is sanitised by DOMPurify instead of by regex.**
+  The hand-rolled sanitiser in `WorkItemDetailPanel` is gone. Field HTML reaches the panel as
+  escaped data and the panel's own nonce'd script runs DOMPurify with the shared allowlist
+  (`src/shared/sanitizeConfig.ts`) before inserting it, falling back to plain text if the
+  sanitiser bundle fails to load. The allowlist — tags, attributes, URI policy, forbidden
+  `svg`/`math`/`frame`/`frameset` — is pure data, so a host-side unit test asserts the very
+  object the panel uses.
+- **Per-render CSP nonces.** `AgentSummaryPanel`, `AgentProgressPanel` and
+  `WorkItemDetailPanel` declare `script-src 'nonce-…'` with no `unsafe-inline`, a fresh nonce per
+  render, and no remote `img-src` origins.
+
+### Added
+- **The status-bar token counter now shows the turn's iteration progress** (`Turns: 3/100`) beside
+  the token count. `runAgenticChat` emits `{ iteration, maxIterations }` once per model round-trip —
+  before the request, so the count advances while the model is still thinking — and the host renders
+  it from that progress callback, so it also tracks a turn whose session is not on screen. The budget
+  is `adoCode.act.toolBudget` (`actMaxIterations`), the same limit that ends the loop, and the
+  tooltip spells out both numbers.
+- **CI on every push and pull request** (`.github/workflows/ci.yml`): typecheck + lint (with a
+  self-test asserting that one new warning fails the job), unit tests, webview-bundle freshness,
+  and a Windows `.vsix` package + smoke run, alongside the existing version-drift gate.
+- **`npm run lint:ratchet`** (`scripts/lint-ratchet.js` + `scripts/lint-baseline.json`) fails when
+  a known lint finding grows — per rule, per bucket — and reports when the baseline can be lowered
+  further. A pre-push hook runs it. The baseline is 222 `no-explicit-any` in the host, 41 in the
+  webview and 11 unused bindings in `.tsx`.
+- **Command palette curation.** All 101 contributed commands now have an explicit decision: 32
+  always visible, 26 behind a context key, 43 hidden as tree-item-only. `viewsWelcome` added for
+  the Work Items view (split on a new `adoCode.adoConfigured` key) and the Worktrees view, and
+  `activationEvents` trimmed from 71 entries to the 2 webview panels VS Code cannot infer.
+- **Contributor and security documentation**: `CONTRIBUTING.md`, `SECURITY.md`, private
+  vulnerability reporting enabled, `.github/dependabot.yml`, `.editorconfig`, `.gitattributes`.
+  Branch protection on `main` now requires the CI checks.
+
+### Changed
+- **The active organization is named and switchable without the Command Palette.** The chat header
+  carries an organization switcher beside the project switcher, the work-items view title bar has a
+  switch action, and the Organizations editor marks the active entry, offers "Use in this
+  workspace", and shows per entry the id, host, project and whether it has a PAT of its own (and
+  refuses to save an entry with no id or an unparseable url). The free-text `adoOrganization` /
+  `adoServerUrl` rows are hidden while an `organizations` array is in use (legacy single-org path
+  only), the wizard picks the organization from the configured list and reports the host it
+  actually contacts, and the quick pick picks by id, marks the current entry and shows the host
+  and PAT state. A cancelled pick changes nothing, rebuilds nothing and says nothing.
+- **`ChatViewProvider` message handling is a dispatch map.** 68 `switch` arms moved into eight
+  domain modules under `src/webview/handlers/` (chat, config, work items, agents, drafts, sessions,
+  skills, project) against a total `HandlerMap` type, so a new webview message type without a
+  handler is a compile error; the six command-driven types no webview ever posts are an explicit
+  `NON_CHAT_MESSAGES` opt-out. `ChatViewProvider.ts` is 1,037 lines shorter.
+- **`extension.ts` registers commands from domain modules.** `src/commands/` now holds the work
+  item, agent, worktree, memory, to-do, config and remote registrations behind one
+  `registerCommands` entry point, with activation concerns split into
+  `src/config/configSync.ts`, `src/config/secretActivation.ts`,
+  `src/agents/agentRunWiring.ts`, `src/changelog/changelogActivation.ts` and
+  `src/commands/worktreeChangeReview.ts`. `extension.ts` went from 2,659 to 491 lines. One secrets
+  adapter is the only reader of `context.secrets`, and tree-item arguments are typed
+  (`src/commands/treeItem.ts`) rather than `any`.
+- **README restructured** from a 41 KB wall into a pitch, a feature table, a quick start and a
+  documentation index; the detail moved verbatim into `docs/features.md` and `docs/settings.md`,
+  and all 27 documents in `docs/` are now linked (10 were orphaned).
+- **ESLint covers `.tsx`** and `no-useless-assignment`, `preserve-caught-error` and
+  `@typescript-eslint/no-unused-vars` are errors; the 27 findings those rules surfaced are fixed
+  (dead initialisers dropped, four rethrows given a `cause`).
+
+### Fixed
+- Work items name their organization wherever they are shown or acted on — tree rows, the detail
+  panel tab (`ADO-1234 @ contoso`), the completion toast and the changelog entry — and the
+  changelog link is built from the active organization’s resolved base url instead of
+  `dev.azure.com/<adoOrganization>`, so a per-org or on-prem url resolves for the reader.
+- A credential already stored in the keyring was overwritten by a stale `settings.json` value
+  during the one-time migration.
+- `escapeHtml` in `src/webview/markdown.ts` did not escape `'`.
+- The sanitiser's URI policy had an unescaped `-` inside a character class, which turned it into a
+  range and stripped scheme-less relative links.
+- A turn the automated diff review sent back for a correction ended on the follow-up alone
+  ("fixed the defect…"), describing a correction of a completion the reader never saw. The review
+  gate now flags the retracted completion on its progress update, and the final message shows it
+  first, with the post-review text below (`composeReviewTurnAnswer` in `src/llm/reviewGate.ts`).
+  The retracted text goes through the same fence handling as any other visible answer — its
+  `choice` and delegation blocks are stripped rather than shown as raw JSON, and a choice it
+  offered is still surfaced as a card.
+- **The diff review now covers files a shell command wrote.** It only ever saw the paths an agent
+  *file tool* named, so a turn that edited through `run_terminal_command` (this repo's CRLF files
+  go through node scripts) reached the reviewer as a partial diff — and with no file tool in the
+  turn the gate did not fire at all. The host now snapshots the worktree's dirty paths when the
+  turn starts (`captureWorktreeSnapshot` in `src/services/review/turnDiff.ts`, each path stamped
+  with its git blob id) and reviews that delta on top of the touched paths, so unrelated
+  uncommitted work still stays out of the review.
+- **Adding a second organization no longer deletes the first one.** The organization list is the
+  only place an organization exists, but the pre-list single-org settings
+  (`adoCode.adoOrganization`, `adoServerUrl`, `adoProject`) were never moved into it — and the
+  setup wizard could not add one either, it answered a name the list did not have with "not one
+  of the configured organizations". So the first save that carried a second organization left the
+  original with no entry at all: gone from the list, the picker and every ADO call, while its
+  `adoOrganization` string stayed behind in `settings.json`. The legacy organization is now
+  adopted into the list once at activation (`adoptLegacyOrganization` in `src/config/settings.ts`),
+  read back from that leftover string, and a wizard save adds a new name to the list instead of
+  refusing it (`resolveOrAddOrganization`).
+- **The Configuration page's Organizations editor was unstyled, and a row could not list its
+  own organization's projects.** The editor rendered nine `config-org*` class names that had no
+  rule in `components/config/styles.css`, so the cards had no border, the two status spans ran
+  together (`host: dev.azure.comPAT: none of its own…`) and the remove button dropped to its own
+  line; the rules now live next to the page (a class the editor renders without a rule fails the
+  suite). Each row also names an organization that need not be the one this workspace is bound
+  to, and `fetchProjects` answered a request with a named organization but no PAT in the message
+  from the *bound* organization's client — so the list was either the wrong one or empty. A named
+  organization is now resolved on its own (`resolveOrganizationCandidate`, its own PAT first then
+  the global one for a cloud host), the rows fetch theirs through `fetchOrgProjects` /
+  `orgProjectList` and offer the names in a datalist on the project field, and a failure says why
+  it is empty instead of returning `[]`.
+- **The header project switcher follows the active organization.** Its fetch was latched to once
+  per webview session, so after "Use in this workspace" switched organizations the switcher kept
+  the previous organization's projects — and stayed empty for good when the first fetch had
+  failed on a missing PAT. The latch is keyed on the active organization id now (`projectsOrgRef`
+  in `src/webview-ui/src/App.tsx`).
+- **The project list is no longer fetched again for every click.** ADO answers
+  `_apis/projects` by walking the whole organization before replying, so the call takes
+  seconds even when the organization holds a single project — the round trip itself is
+  ~30 ms, the time is ADO's. The list is cached per organization + credential for ten minutes
+  (`src/ado/projectCache.ts`): one ADO call per key, concurrent requests share it, a failure is
+  never cached, and saving the organization list invalidates it. Opening the Configuration
+  page pre-fetches every configured organization (`prefetchOrgProjects`) so the row's button is
+  answered at once; an explicit refresh sends `force`, and the row says `projects: cached` or
+  `projects: ADO took 2.4 s` so a slow ADO is visible as a slow ADO.
+
 ## [0.8.14] - 2026-12-16
 
 ### Added

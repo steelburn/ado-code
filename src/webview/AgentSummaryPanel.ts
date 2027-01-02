@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { AgentRun } from '../agents/types';
 import { runAdoRef } from '../shared/delegationPlan';
 import { escapeHtml, renderMarkdown } from './markdown';
+import { getNonce } from './webviewHtml';
 import { agentDisplayName } from './AgentProgressPanel';
 import { promptAndSaveSvg } from './svgExport';
 
@@ -65,7 +66,7 @@ export class AgentSummaryPanel {
     return `${statusIcon} ${agentLabel}${wiLabel}`;
   }
 
-  private static renderHtml(
+  static renderHtml(
     run: AgentRun,
     summary: string,
     webview: vscode.Webview,
@@ -86,12 +87,17 @@ export class AgentSummaryPanel {
       vscode.Uri.joinPath(context.extensionUri, 'webview-ui-dist', 'mermaid.js')
     );
 
+    // Fresh nonce per render. The summary is agent CLI output rendered as HTML,
+    // so script-src is nonce-only: no 'unsafe-inline', and the one script tag
+    // below is the only thing that can run (see webviewHtml.ts for the model).
+    const nonce = getNonce();
+
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline' ${webview.cspSource}; script-src 'unsafe-inline' ${webview.cspSource};">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: ${webview.cspSource}; style-src 'unsafe-inline' ${webview.cspSource}; script-src 'nonce-${nonce}' ${webview.cspSource};">
   <title>${escapeHtml(AgentSummaryPanel.formatTitle(run))}</title>
   <style>
     body {
@@ -187,7 +193,7 @@ export class AgentSummaryPanel {
     <h2>Summary</h2>
     <div class="summary-content">${summaryHtml}</div>
   </div>
-  <script src="${mermaidScriptUri}"></script>
+  <script nonce="${nonce}" src="${mermaidScriptUri}"></script>
 </body>
 </html>`;
   }

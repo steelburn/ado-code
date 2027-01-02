@@ -18,6 +18,8 @@
  * renders as broken HTML.
  */
 
+import { isSafeLinkTarget } from '../shared/safeLink';
+
 export function markdownToHtml(md: string): string {
   if (!md) return '';
 
@@ -25,7 +27,12 @@ export function markdownToHtml(md: string): string {
   let html = md
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    // & stays first; the quotes go last because the link transform below
+    // interpolates the target into href="…" — a raw quote there closed the
+    // attribute and let a target inject an event handler.
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
   // Protect code blocks so newline/list processing can't touch them.
   // Placeholders use private-use characters (\uE000/\uE001) — never valid in
@@ -43,7 +50,12 @@ export function markdownToHtml(md: string): string {
     .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, target: string) =>
+      // isSafeLinkTarget rejects every scheme but http/https/mailto, plus any
+      // target carrying whitespace or a quote. A rejected target keeps its
+      // label and shows the URL as escaped plain text — no anchor, but the
+      // reader still sees where it pointed. See src/shared/safeLink.ts.
+      isSafeLinkTarget(target) ? `<a href="${target}">${label}</a>` : `${label} (${target})`);
 
   const out: string[] = [];
   let list: { tag: 'ul' | 'ol'; items: string[] } | null = null;

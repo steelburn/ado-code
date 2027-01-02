@@ -90,7 +90,7 @@ export async function getMergeConflicts(
   baseBranch: string,
   featureBranch: string
 ): Promise<ConflictFile[]> {
-  let stdout = '';
+  let stdout: string;
   try {
     // The FIRST merge-tree arg is the BASE TREE — the tree of the merge-base
     // commit, NOT the base branch's own tree (passing the branch tree makes

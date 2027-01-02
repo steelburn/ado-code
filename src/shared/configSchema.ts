@@ -226,9 +226,12 @@ export function parseWizardConfigPayload(payload: unknown): WizardConfigParseRes
  * one — and writing that blank back wiped the stored secret on every re-open
  * (F2 in the Setup-Wizard persistency review).
  *
- * An empty value for one of these keys means "I could not see it / unchanged".
- * Deliberately clearing a secret stays possible from the Configuration page,
- * which does echo the stored value back into its fields.
+ * An empty value for one of these keys means "I could not see it / unchanged"
+ * — for every writer, not just the wizard: the Configuration page no longer
+ * echoes a stored credential either (it reads `secretConfigured` booleans), so
+ * a blank field is never a request to clear one. The two keys are also the ones
+ * that live in VS Code secret storage (`config/secretStore.ts`) and are refused
+ * by the settings writer.
  */
 export const WIZARD_WRITE_ONLY_KEYS: ReadonlyArray<ConfigSettingKey> = ['adoPat', 'llmApiKey'];
 

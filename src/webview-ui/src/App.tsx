@@ -4,6 +4,7 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 import { TaskDetailPanel } from './components/TaskDetailPanel';
 import { MessageList, LiveTraceEntry, TraceEntry, TraceInput } from './components/MessageList';
 import { InputBar } from './components/InputBar';
+import { markStartupAfterPaint } from './utils/perfMark';
 import { StatusLine } from './components/StatusLine';
 import { DocumentationExportBar } from './components/DocumentationExportBar';
 import { deliverDocumentationExportPayload } from './export/documentationExport';
@@ -18,6 +19,7 @@ import {
   readChatVerbosity,
 } from '../../shared/chatVerbosity';
 import { ProjectSwitcher } from './components/ProjectSwitcher';
+import { OrgSwitcher } from './components/OrgSwitcher';
 import { AgentOutputPanel } from './components/AgentOutputPanel';
 import { ConsentCard, ConsentRequest } from './components/ConsentCard';
 import { ConfirmationCard, ConfirmationRequest } from './components/ConfirmationCard';
@@ -33,6 +35,10 @@ import './styles/markdown.css';
 
 interface SanitizedConfig {
   adoOrganization: string;
+  /** Id of the organization the extension is really talking to. */
+  adoOrganizationId?: string;
+  /** Configured organizations, for the header switcher. */
+  adoOrganizations?: Array<{ id: string; name: string; project: string; host: string; hasPat?: boolean }>;
   adoProject: string;
   llmProvider: string;
   llmApiUrl: string;
@@ -156,6 +162,12 @@ function App() {
   // spinner and no way out — after a couple of seconds we explain the wait and
   // offer retry, the host-independent What's New panel, the log and a reload.
   const [startupSlow, setStartupSlow] = useState(false);
+
+  // Startup budget marks (see utils/perfMark.ts). Painted, not committed: the
+  // user cannot type before the frame is on screen.
+  useEffect(() => { markStartupAfterPaint('first-paint'); }, []);
+  useEffect(() => { if (config) markStartupAfterPaint('config'); }, [config]);
+  useEffect(() => { if (messages.length > 0) markStartupAfterPaint('conversation'); }, [messages.length]);
   // Arm the watchdog only while there is no config to render. It MUST sit
   // with the other hooks: the render section below returns early for the
   // setup wizard, and a hook after that early return changes the hook count
@@ -235,10 +247,12 @@ function App() {
   // Wizard model picker (LLM provider) — ids + optional live capability hints
   const [models, setModels] = useState<Array<{ id: string; vision?: boolean; tools?: boolean }>>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
-  // Ensures the main-view project switcher fetches the org project list once
-  // per webview session (message-handler closures are stale, so a ref, not
-  // state, gates the one-shot fetch).
-  const projectsRequestedRef = useRef(false);
+  // Id of the organization the header project switcher's list was fetched for.
+  // The host answers for whatever this workspace is bound to, so the list has
+  // to follow the binding: a one-shot latch left the switcher showing the
+  // previous organization's projects — or nothing at all when the first fetch
+  // failed on a missing PAT. (message-handler closures are stale, so a ref.)
+  const projectsOrgRef = useRef<string | null>(null);
   // Watchdog: a project-list fetch that never comes back (wedged message
   // port, host crash) must not leave `projectsLoading` true forever — the
   // header would sit on "Fetching projects…" with no way out.
@@ -719,12 +733,16 @@ function App() {
           // Sync the Chat|Plan|Act toggle with the persisted setting (the
           // webview reloads fresh, but the host kept the stored mode).
           if (cfg.mode) setMode(cfg.mode);
-          // Project switcher: fetch the org project list once the wizard is
-          // fully configured (no creds in the message → host uses saved
-          // settings). ADO may be skipped — never auto-fetch projects when it
-          // isn't configured (the host would only error out).
-          if (cfg.configured && (cfg.adoConnectionConfigured ?? cfg.adoConfigured) === true && !projectsRequestedRef.current) {
-            projectsRequestedRef.current = true;
+          // Project switcher: fetch the org project list for the ACTIVE
+          // organization once the wizard is fully configured (no creds in the
+          // message → host uses saved settings). Re-fetched whenever the
+          // binding moves to another organization. ADO may be skipped — never
+          // auto-fetch projects when it isn't configured (the host would only
+          // error out).
+          const projectsOrgId = cfg.adoOrganizationId ?? '';
+          if (cfg.configured && (cfg.adoConnectionConfigured ?? cfg.adoConfigured) === true && projectsOrgRef.current !== projectsOrgId) {
+            projectsOrgRef.current = projectsOrgId;
+            setProjects([]);
             setProjectsLoading(true);
             armProjectsWatchdog();
             vscode.postMessage({ type: 'fetchProjects' });
@@ -1378,61 +1396,6 @@ function App() {
     );
   }
 
-  // Loading state before config arrives — a spinner, never a dead end.
-  if (!config) {
-    return (
-      <div className="app">
-        <div className="empty-state startup-pending">
-          <div className="loading-dots">
-            <span /><span /><span />
-          </div>
-          {startupSlow && (
-            <>
-              <p className="startup-pending-title">ADO Code is still starting…</p>
-              <p className="startup-pending-hint">
-                {error ??
-                  'The extension host has not sent its configuration yet. Retry, read what is new, check the log, or reload the window.'}
-              </p>
-              <div className="startup-pending-actions">
-                <button
-                  type="button"
-                  className="startup-pending-button"
-                  onClick={() => {
-                    setStartupSlow(false);
-                    vscode.postMessage({ type: 'getConfig' });
-                  }}
-                >
-                  Retry
-                </button>
-                <button
-                  type="button"
-                  className="startup-pending-button"
-                  onClick={() => vscode.postMessage({ type: 'showChangelog' })}
-                >
-                  Show What's New
-                </button>
-                <button
-                  type="button"
-                  className="startup-pending-button"
-                  onClick={() => vscode.postMessage({ type: 'openLog' })}
-                >
-                  Open Log
-                </button>
-                <button
-                  type="button"
-                  className="startup-pending-button"
-                  onClick={() => vscode.postMessage({ type: 'reloadWindow' })}
-                >
-                  Reload Window
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   // Configuration page
   if (showConfig && !chatMovedToEditorSurface) {
     return (
@@ -1486,6 +1449,53 @@ function App() {
 
   return (
     <div className="app chat-layout">
+      {/* Config is still in flight. The shell, the conversation and the composer are
+          already live — the composer is deliberately NOT gated on config, so typing
+          works from the first paint. This is only the recovery UI, shown once the
+          startup watchdog trips (STARTUP_SLOW_MS without a config message). */}
+      {!config && startupSlow && (
+        <div className="startup-pending startup-pending-banner">
+          <div className="startup-pending-title">ADO Code is still starting…</div>
+          <div className="startup-pending-hint">
+            {error ??
+              'The extension host has not sent its configuration yet. Retry, read what is new, check the log, or reload the window.'}
+          </div>
+          <div className="startup-pending-actions">
+            <button
+              type="button"
+              className="startup-pending-button"
+              onClick={() => {
+                setStartupSlow(false);
+                vscode.postMessage({ type: 'getConfig' });
+              }}
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              className="startup-pending-button"
+              onClick={() => vscode.postMessage({ type: 'showChangelog' })}
+            >
+              Show What's New
+            </button>
+            <button
+              type="button"
+              className="startup-pending-button"
+              onClick={() => vscode.postMessage({ type: 'openLog' })}
+            >
+              Open Log
+            </button>
+            <button
+              type="button"
+              className="startup-pending-button"
+              onClick={() => vscode.postMessage({ type: 'reloadWindow' })}
+            >
+              Reload Window
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Task detail panel (collapsible) */}
       {detail && (
         <TaskDetailPanel
@@ -1500,7 +1510,7 @@ function App() {
           so keep nudging until it's set up (banner reappears on reload / after
           closing Configuration if still skipped; dismissed only for this page
           session via the ✕ button). */}
-      {config.configured && !(config.adoConnectionConfigured ?? config.adoConfigured) && !adoReminderDismissed && (
+      {config?.configured && !(config?.adoConnectionConfigured ?? config?.adoConfigured) && !adoReminderDismissed && (
         <div className="ado-not-configured-banner">
           <span className="ado-not-configured-text">
             <strong>Azure DevOps isn't configured</strong> — work items, ADO task tracking, branches, and pull requests are disabled.
@@ -1539,9 +1549,15 @@ function App() {
           onDelete={handleDeleteSession}
           onDeleteAll={handleDeleteAllSessions}
         />
+        <OrgSwitcher
+          orgs={config?.adoOrganizations ?? []}
+          currentId={config?.adoOrganizationId ?? ''}
+          currentName={config?.adoOrganization ?? ''}
+          onSwitch={orgId => vscode.postMessage({ type: 'useOrganization', organizationId: orgId })}
+        />
         <ProjectSwitcher
           projects={projects}
-          current={config.adoProject}
+          current={config?.adoProject ?? ''}
           loading={projectsLoading}
           onSwitch={handleSwitchProject}
           onRefresh={handleFetchProjects}
@@ -1725,12 +1741,12 @@ function App() {
           // still calling tools, which flipped this button back to "Send".
           isBusy ? mode : ''
         }
-        canAttachImages={config.modelCapabilities?.vision ?? true}
+        canAttachImages={config?.modelCapabilities?.vision ?? true}
         attachedFiles={attachedFiles}
         onRemoveAttachedFile={(index) => setAttachedFiles(prev => prev.filter((_, i) => i !== index))}
         microservices={config?.microservices === true}
       />
-      {config.configured && config.modelCapabilities && !config.modelCapabilities.tools && (
+      {config?.configured && config?.modelCapabilities && !config.modelCapabilities.tools && (
         <div className="model-capability-warning" title="Tool calling unavailable for the active model">
           ⚠ <strong>{config.llmModel}</strong> doesn't support tool calling — Chat/Plan/Act run as plain chat (no tools, no file edits, no delegation).
         </div>

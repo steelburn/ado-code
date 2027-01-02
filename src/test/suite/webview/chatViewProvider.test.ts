@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { ChatViewProvider, capTurnTrace, withStoredTraces } from '../../../webview/ChatViewProvider';
+import { SecretCache, SECRET_KEYS, setActiveSecretCache, resetActiveSecretCache } from '../../../config/secretStore';
 import { createChatEditorSerializer, CHAT_EDITOR_VIEW_TYPE } from '../../../webview/chatEditorSerializer';
 import { AgentProgressPanel } from '../../../webview/AgentProgressPanel';
 import { SessionMirror } from '../../../webview/SessionMirror';
@@ -332,13 +333,20 @@ async function withAdoSettings<T>(fn: () => Promise<T>): Promise<T> {
   const cfg = vscode.workspace.getConfiguration('adoCode');
   await cfg.update('adoOrganization', 'testorg', vscode.ConfigurationTarget.Global);
   await cfg.update('adoProject', 'Proj', vscode.ConfigurationTarget.Global);
-  await cfg.update('adoPat', 'pat', vscode.ConfigurationTarget.Global);
+  // Credentials live in SecretStorage since 0.8.14; the config key is ignored.
+  const secrets = new SecretCache({
+    get: async (key: string) => (key === SECRET_KEYS.adoPat ? 'pat' : undefined),
+    store: async () => { /* noop */ },
+    delete: async () => { /* noop */ },
+  });
+  await secrets.hydrate();
+  setActiveSecretCache(secrets);
   try {
     return await fn();
   } finally {
     await cfg.update('adoOrganization', undefined, vscode.ConfigurationTarget.Global);
     await cfg.update('adoProject', undefined, vscode.ConfigurationTarget.Global);
-    await cfg.update('adoPat', undefined, vscode.ConfigurationTarget.Global);
+    resetActiveSecretCache();
   }
 }
 
@@ -1567,6 +1575,7 @@ suite('ChatViewProvider · selectProject', () => {
     let treeItems: any[] | null = null;
     const context = makeSessionContext();
     await context.workspaceState.update('adoCode.activeProject', 'PreviousProject');
+    const prevProjectSetting = vscode.workspace.getConfiguration('adoCode').get<string>('adoProject', '');
     const services: any = {
       git: { workspaceRoot: '' },
       ado: {},
@@ -1591,8 +1600,21 @@ suite('ChatViewProvider · selectProject', () => {
 
     await handlers[0]({ type: 'selectProject', projectName: '' });
 
-    const activeProject = context.workspaceState.get('adoCode.activeProject');
-    assert.strictEqual(activeProject, undefined, 'activeProject cleared in workspaceState');
+    // The {orgId, project} pair binding replaced the two-key workspaceState
+    // writes (step 4). With no organizations array there is no pair to write, so
+    // the cleared project is carried by the setting alone.
+    assert.strictEqual(
+      context.workspaceState.get('adoCode.activeOrgBinding'),
+      undefined,
+      'no half-binding is written for the legacy single-org path',
+    );
+    assert.strictEqual(
+      vscode.workspace.getConfiguration('adoCode').get<string>('adoProject', ''),
+      '',
+      'the project setting is cleared',
+    );
+    await vscode.workspace.getConfiguration('adoCode')
+      .update('adoProject', prevProjectSetting, vscode.ConfigurationTarget.Global);
     const wiMsg = posted.find(m => m.type === 'workItems');
     assert.ok(wiMsg, 'workItems message posted');
     assert.deepStrictEqual(wiMsg.items, [], 'workItems posted as empty array');

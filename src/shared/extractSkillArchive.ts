@@ -60,7 +60,7 @@ export async function extractSkillArchive(archivePath: string): Promise<ExtractR
   } catch (err: any) {
     // Clean up on failure
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best-effort cleanup */ }
-    throw new Error(`Failed to extract ${format} archive: ${err.message || String(err)}`);
+    throw new Error(`Failed to extract ${format} archive: ${err.message || String(err)}`, { cause: err });
   }
 
   return { dir: tmpDir, format };

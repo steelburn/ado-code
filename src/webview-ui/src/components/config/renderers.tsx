@@ -3,6 +3,7 @@ import type { ConfigSetting } from '../../../../config/catalog';
 import { ArrayInput } from './inputs/ArrayInput';
 import { McpServersInput } from './inputs/McpServersInput';
 import { OrganizationsInput } from './inputs/OrganizationsInput';
+import { vscode } from '../../vscode';
 import { CapabilityOverridesInput } from './inputs/CapabilityOverridesInput';
 import { ModelInput } from './model/ModelInput';
 import type { ConfigValue } from '../../../../shared/configSchema';
@@ -107,11 +108,16 @@ function McpRenderer({ value, onChange }: SettingRendererProps) {
   );
 }
 
-function OrganizationsRenderer({ value, onChange }: SettingRendererProps) {
+function OrganizationsRenderer({ value, onChange, allValues }: SettingRendererProps) {
+  // The active organization is the one the extension is really talking to — the
+  // list shows it, and switches by id through the same message the header uses.
+  const activeId = typeof allValues?.adoOrganizationId === 'string' ? allValues.adoOrganizationId : '';
   return (
     <OrganizationsInput
       value={Array.isArray(value) ? value : []}
       onChange={onChange}
+      activeId={activeId}
+      onUse={orgId => vscode?.postMessage({ type: 'useOrganization', organizationId: orgId })}
     />
   );
 }

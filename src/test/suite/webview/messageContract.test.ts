@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
+import { handlerArm, hostSource } from './hostSource';
 
 // Guardrail for the webview ↔ extension-host message contract.
 //
@@ -18,7 +19,6 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const SHARED_MESSAGES = path.join(REPO_ROOT, 'src', 'shared', 'messages.ts');
 const SHARED_SESSION_RUN = path.join(REPO_ROOT, 'src', 'shared', 'sessionRun.ts');
 const WEBVIEW_TYPES = path.join(REPO_ROOT, 'src', 'webview-ui', 'src', 'types.ts');
-const CHAT_VIEW_PROVIDER = path.join(REPO_ROOT, 'src', 'webview', 'ChatViewProvider.ts');
 const SAVE_BINARY = path.join(REPO_ROOT, 'src', 'webview', 'saveBinary.ts');
 
 function read(p: string): string {
@@ -97,16 +97,10 @@ suite('Message contract — single source of truth', () => {
   });
 
   test('the host handles saveBinary and routes it to the binary saver', () => {
-    const provider = read(CHAT_VIEW_PROVIDER);
-    assert.ok(
-      /case 'saveBinary':/.test(provider),
-      "ChatViewProvider has no 'saveBinary' case — every binary export would be dropped silently",
-    );
-    // Slice up to the NEXT case arm — a fixed-width window can bleed into the
-    // following 'saveSvg' arm and fail for the wrong reason.
-    const start = provider.indexOf("case 'saveBinary':");
-    const nextCase = provider.indexOf("case '", start + "case 'saveBinary':".length);
-    const arm = provider.slice(start, nextCase > start ? nextCase : start + 400);
+    // Every message type is a handler-map entry now; the arm lives in
+    // src/webview/handlers/project.ts, so slice it out of the map.
+    const arm = handlerArm(hostSource(), 'saveBinary');
+    assert.ok(arm.length > 0, "the host has no 'saveBinary' handler — every binary export would be dropped silently");
     assert.ok(/promptAndSaveBinary\(message\.request\)/.test(arm), 'saveBinary is not routed to promptAndSaveBinary(message.request)');
     assert.ok(!/promptAndSaveSvg/.test(arm), 'saveBinary must not be routed through the SVG saver');
 
@@ -120,11 +114,8 @@ suite('Message contract — single source of truth', () => {
   });
 
   test('the documentation export round trip is wired in both directions', () => {
-    const provider = read(CHAT_VIEW_PROVIDER);
-    const start = provider.indexOf("case 'exportDocumentation':");
-    assert.ok(start !== -1, "ChatViewProvider has no 'exportDocumentation' case — every export request would be dropped");
-    const nextCase = provider.indexOf("case '", start + 24);
-    const arm = provider.slice(start, nextCase > start ? nextCase : start + 600);
+    const arm = handlerArm(hostSource(), 'exportDocumentation');
+    assert.ok(arm.length > 0, "the host has no 'exportDocumentation' handler — every export request would be dropped");
     assert.ok(/collectDocumentationExport\(message\.request\)/.test(arm), 'the arm must pass the request through the validating collector');
     assert.ok(/requestId: message\.requestId/.test(arm), 'the reply must echo requestId or the webview cannot match it to its request');
     assert.ok(/type: 'documentationExportPayload'/.test(arm), 'the arm must post documentationExportPayload');

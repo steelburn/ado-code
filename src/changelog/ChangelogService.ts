@@ -21,7 +21,7 @@ export class ChangelogService {
    */
   async addEntry(entry: ChangelogEntry): Promise<string> {
     const filePath = path.join(this.workspaceRoot, 'CHANGELOG.md');
-    let content = '';
+    let content: string;
 
     if (fs.existsSync(filePath)) {
       content = fs.readFileSync(filePath, 'utf8');

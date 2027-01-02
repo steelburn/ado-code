@@ -1,17 +1,37 @@
 import * as vscode from 'vscode';
 import { AdoClient } from '../ado/client';
-import { getActiveOrg, getSettings } from '../config/settings';
+import { ActiveOrg, foreignWorkItemMessage, getActiveOrg, getSettings } from '../config/settings';
+import { getNonce } from './webviewHtml';
 import { promptAndSaveSvg } from './svgExport';
 
 /**
  * Webview panel that shows full work item details in the main editor area.
  * Rendered as a read-only markdown document with nicely formatted sections.
  */
+/** The organization a work item detail panel belongs to. */
+export interface WorkItemDetailOrgRef {
+  orgId?: string;
+  orgName?: string;
+}
+
 export class WorkItemDetailPanel {
-  public static show(context: vscode.ExtensionContext, ado: AdoClient, workItemId: number): void {
+  /**
+   * Open the detail panel. `ref` names the organization the work item was
+   * read from — it is re-checked before rendering (a panel opened before an
+   * organization switch must not render, or write to, the new organization)
+   * and it is part of the tab title, because an "ADO-1234" tab is otherwise
+   * ambiguous the moment a second organization is configured.
+   */
+  public static show(
+    context: vscode.ExtensionContext,
+    ado: AdoClient,
+    workItemId: number,
+    ref?: WorkItemDetailOrgRef,
+  ): void {
+    const orgSuffix = ref?.orgName ? ` · ${ref.orgName}` : '';
     const panel = vscode.window.createWebviewPanel(
       'adoCode.workItemDetail',
-      `ADO-${workItemId}`,
+      `ADO-${workItemId}${orgSuffix}`,
       vscode.ViewColumn.One,
       {
         enableScripts: true,
@@ -29,19 +49,29 @@ export class WorkItemDetailPanel {
     panel.webview.html = WorkItemDetailPanel.loadingHtml(workItemId);
 
     // Fetch and render
-    WorkItemDetailPanel.fetchAndRender(context, ado, workItemId, panel);
+    WorkItemDetailPanel.fetchAndRender(context, ado, workItemId, panel, ref);
   }
 
   private static async fetchAndRender(
     context: vscode.ExtensionContext,
     ado: AdoClient,
     workItemId: number,
-    panel: vscode.WebviewPanel
+    panel: vscode.WebviewPanel,
+    ref?: WorkItemDetailOrgRef,
   ): Promise<void> {
     const settings = getSettings();
-    const active = getActiveOrg(context, settings);
+    const active: ActiveOrg = getActiveOrg(context, settings);
     if (!active.name || !active.project || !active.pat) {
-      panel.webview.html = WorkItemDetailPanel.errorHtml('Configure organization, project and PAT first.');
+      panel.webview.html = WorkItemDetailPanel.errorHtml(
+        active.error || 'Configure organization, project and PAT first.');
+      return;
+    }
+    // The panel was opened for ONE organization. If the workspace has moved
+    // on, say so instead of rendering (and acting on) another org's item.
+    const refusal = foreignWorkItemMessage(ref, active, workItemId);
+    if (refusal) {
+      panel.webview.html = WorkItemDetailPanel.errorHtml(
+        `Refused: ${refusal}`);
       return;
     }
 
@@ -120,6 +150,12 @@ export class WorkItemDetailPanel {
         vscode.Uri.joinPath(context.extensionUri, 'webview-ui-dist', 'mermaid.js')
       );
 
+      // DOMPurify as its own tiny bundle: the field HTML is sanitised in the
+      // webview against src/shared/sanitizeConfig.ts, never by a regex here.
+      const sanitizeScriptUri = panel.webview.asWebviewUri(
+        vscode.Uri.joinPath(context.extensionUri, 'webview-ui-dist', 'sanitize.js')
+      );
+
       panel.webview.html = WorkItemDetailPanel.renderHtml({
         workItemId,
         title,
@@ -138,11 +174,14 @@ export class WorkItemDetailPanel {
         commentsHtml,
         bugFieldsHtml,
         mermaidScriptUri: mermaidScriptUri.toString(),
+        sanitizeScriptUri: sanitizeScriptUri.toString(),
         cspSource: panel.webview.cspSource,
+        orgName: active.name || ref?.orgName || '',
       });
 
-      // Update tab title with type
-      panel.title = `${type} #${workItemId}`;
+      // Update tab title with type AND organization — two configured
+      // organizations are otherwise indistinguishable in the tab strip.
+      panel.title = active.name ? `${type} #${workItemId} · ${active.name}` : `${type} #${workItemId}`;
     } catch (err) {
       panel.webview.html = WorkItemDetailPanel.errorHtml(
         `Failed to load ADO-${workItemId}: ${err instanceof Error ? err.message : err}`
@@ -150,13 +189,18 @@ export class WorkItemDetailPanel {
     }
   }
 
-  private static renderHtml(d: {
+  static renderHtml(d: {
     workItemId: number; title: string; type: string; state: string; stateColor: string;
     assignedTo: string; creator: string; areaPath: string; iterationPath: string;
     createdDate: string; changedDate: string; description: string;
     acceptanceCriteria: string; tags: string; commentsHtml: string; bugFieldsHtml: string;
-    mermaidScriptUri: string; cspSource: string;
+    mermaidScriptUri: string; sanitizeScriptUri: string; cspSource: string;
+    orgName?: string;
   }): string {
+    // Fresh per render: script-src below is nonce-only, and the three script
+    // tags (DOMPurify bundle, the insert script, mermaid) all carry it.
+    const nonce = getNonce();
+
     const descHtml = d.description ? WorkItemDetailPanel.renderAdoHtml(d.description) : '<em>No description</em>';
     const acHtml = d.acceptanceCriteria ? WorkItemDetailPanel.renderAdoHtml(d.acceptanceCriteria) : '<em>None</em>';
     const tagsHtml = d.tags
@@ -170,8 +214,8 @@ export class WorkItemDetailPanel {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <!-- Allow inline data: images (ADO attachment screenshots are inlined as
        data URLs by resolveImagesInHtml) plus plain https fallbacks, and mermaid script/styles. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline' ${d.cspSource}; script-src 'unsafe-inline' ${d.cspSource};">
-  <title>ADO-${d.workItemId}</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: ${d.cspSource}; style-src 'unsafe-inline' ${d.cspSource}; script-src 'nonce-${nonce}' ${d.cspSource};">
+  <title>ADO-${d.workItemId}${d.orgName ? ` · ${WorkItemDetailPanel.escapeHtml(d.orgName)}` : ''}</title>
   <style>
     body {
       font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
@@ -202,6 +246,17 @@ export class WorkItemDetailPanel {
     .meta-label { color: var(--vscode-descriptionForeground, #999); text-align: right; }
     .section { margin: 20px 0; }
     .field-content { margin: 4px 0 12px 0; }
+    /* Field HTML carries no style attribute any more (the sanitiser forbids
+       it), so the table and image presentation it used to get from injected
+       inline styles lives here. */
+    .ado-html img { max-width: 100%; height: auto; border-radius: 4px; margin: 4px 0; display: block; }
+    .ado-html table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+    .ado-html th, .ado-html td {
+      border: 1px solid var(--vscode-widget-border, #333);
+      padding: 6px 10px;
+      text-align: left;
+    }
+    .ado-html th { background: var(--vscode-sideBar-background, #252526); }
     .tag {
       display: inline-block;
       padding: 1px 8px;
@@ -244,7 +299,7 @@ export class WorkItemDetailPanel {
 <body>
   <div class="header">
     <span class="type">${WorkItemDetailPanel.escapeHtml(d.type)}</span>
-    <span class="id">#${d.workItemId}</span>
+    <span class="id">#${d.workItemId}${d.orgName ? ` · ${WorkItemDetailPanel.escapeHtml(d.orgName)}` : ''}</span>
     <span class="state">${WorkItemDetailPanel.escapeHtml(d.state)}</span>
   </div>
   <h1>${WorkItemDetailPanel.escapeHtml(d.title)}</h1>
@@ -272,7 +327,24 @@ export class WorkItemDetailPanel {
   ${d.bugFieldsHtml}
 
   ${d.commentsHtml}
-  <script src="${d.mermaidScriptUri}"></script>
+  <!-- Field HTML arrives escaped in a data attribute; sanitise it here, in the
+       page, with DOMPurify, and only then let it into the DOM. -->
+  <script nonce="${nonce}" src="${d.sanitizeScriptUri}"></script>
+  <script nonce="${nonce}">
+    (function () {
+      var sanitize = window.adoSanitize;
+      var hosts = document.querySelectorAll('[data-ado-raw]');
+      for (var i = 0; i < hosts.length; i++) {
+        var el = hosts[i];
+        var raw = el.getAttribute('data-ado-raw') || '';
+        el.removeAttribute('data-ado-raw');
+        // No sanitiser = the bundle did not load: show the text, never the markup.
+        if (typeof sanitize !== 'function') { el.textContent = raw; continue; }
+        el.innerHTML = sanitize(raw);
+      }
+    })();
+  </script>
+  <script nonce="${nonce}" src="${d.mermaidScriptUri}"></script>
 </body>
 </html>`;
   }
@@ -295,26 +367,31 @@ display:flex;align-items:center;justify-content:center;height:100vh;margin:0;}
 </style></head><body><div class="error">${WorkItemDetailPanel.escapeHtml(message)}</div></body></html>`;
   }
 
-  /** Render ADO HTML content: sanitize dangerous tags, make images responsive. */
+  /**
+   * Carry ADO field HTML into the panel for sanitising.
+   *
+   * There is no regex sanitiser here any more, and the reason matters: a regex
+   * cannot sanitise HTML. The handler rule required leading whitespace, so
+   * <svg/onload=...> passed untouched; no scheme was checked, so
+   * <a href="javascript:..."> became a live link; a '>' inside a quoted
+   * attribute ended a tag for the stripper and not for the parser; and
+   * <base>/<form action>/<link> were only partly covered. All of that is now
+   * DOMPurify's job, in the webview, against src/shared/sanitizeConfig.ts.
+   *
+   * The field text therefore leaves the host as TEXT: HTML-escaped into a data
+   * attribute, so no field content can close the attribute, end a tag or open a
+   * template. The panel's inline script removes the attribute and replaces the
+   * element's content with adoSanitize(that text).
+   *
+   * The one transform kept is the mermaid fence: a markdown feature of the
+   * field text rather than a security measure. It runs before sanitising, and
+   * its code content is escaped, so a fence cannot smuggle markup either.
+   */
   private static renderAdoHtml(text: string): string {
     if (!text) return '';
-    let html = text;
-    // Convert ```mermaid ... ``` code fences inside ADO descriptions/comments
-    html = html.replace(/```mermaid\s*\n([\s\S]*?)```/gi, (_match, code) => {
-      return `<pre><code class="language-mermaid">${code.trim()}</code></pre>`;
-    });
-    // Strip dangerous tags (script, iframe, object, embed, form, input, style)
-    html = html.replace(/<\s*(script|iframe|object|embed|form|input|style|textarea|select|button)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
-    html = html.replace(/<\s*(script|iframe|object|embed|form|input|style|textarea|select|button)[^>]*\/?>/gi, '');
-    // Strip on* event handlers
-    html = html.replace(/\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-    // Make images responsive and visible
-    html = html.replace(/<img\s/gi, '<img style="max-width:100%;height:auto;border-radius:4px;margin:4px 0;display:block;" ');
-    // Make tables readable
-    html = html.replace(/<table/gi, '<table style="border-collapse:collapse;width:100%;margin:8px 0;"');
-    html = html.replace(/<th/gi, '<th style="border:1px solid var(--vscode-widget-border,#333);padding:6px 10px;text-align:left;background:var(--vscode-sideBarBackground,#252526);"');
-    html = html.replace(/<td/gi, '<td style="border:1px solid var(--vscode-widget-border,#333);padding:6px 10px;"');
-    return html;
+    const withFences = text.replace(/```mermaid\s*\n([\s\S]*?)```/gi, (_match, code) =>
+      `<pre><code class="language-mermaid">${WorkItemDetailPanel.escapeHtml(String(code).trim())}</code></pre>`);
+    return `<div class="ado-html" data-ado-raw="${WorkItemDetailPanel.escapeHtml(withFences)}"></div>`;
   }
 
   private static escapeHtml(text: string): string {

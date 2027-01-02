@@ -27,6 +27,27 @@ suite('project list refresh recovery', () => {
     assert.ok(/disarmProjectsWatchdog/.test(src), 'must disarm it when a response arrives');
   });
 
+  test('the project list follows the ACTIVE organization', () => {
+    // One-shot latch regression: the list was fetched once per webview session,
+    // so after "Use in this workspace" switched organizations the header kept the
+    // previous organization's projects — or stayed empty for good when the first
+    // fetch had failed on a missing PAT.
+    const src = read('src/webview-ui/src/App.tsx');
+    assert.ok(/projectsOrgRef/.test(src), 'the fetch is keyed on an organization');
+    assert.ok(
+      !/projectsRequestedRef/.test(src),
+      'the one-shot latch must stay gone'
+    );
+    assert.ok(
+      /projectsOrgRef\.current !== projectsOrgId/.test(src),
+      'a different organization re-arms the fetch'
+    );
+    assert.ok(
+      /const projectsOrgId = cfg\.adoOrganizationId/.test(src),
+      'the key is the active organization id the host reports'
+    );
+  });
+
   test('ProjectSwitcher keeps the refresh control mounted while loading', () => {
     const src = read('src/webview-ui/src/components/ProjectSwitcher.tsx');
     assert.ok(src.includes('project-switcher-refresh'), 'the refresh button must exist');

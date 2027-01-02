@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
+import { hostSource } from './hostSource';
 
 // Regression guard for two field reports against 0.8.12.
 //
@@ -19,7 +20,6 @@ import * as path from 'path';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const APP = 'src/webview-ui/src/App.tsx';
 const WELCOME = 'src/webview-ui/src/components/WelcomeScreen.tsx';
-const HOST = 'src/webview/ChatViewProvider.ts';
 const CSS = 'src/webview-ui/src/styles/app.css';
 
 function read(rel: string): string {
@@ -27,7 +27,7 @@ function read(rel: string): string {
 }
 
 suite('Setup Wizard is dismissable after a menu re-run', () => {
-  const host = read(HOST);
+  const host = hostSource();
   const app = read(APP);
   const welcome = read(WELCOME);
 
@@ -48,7 +48,7 @@ suite('Setup Wizard is dismissable after a menu re-run', () => {
 
   test('the host keeps the previous config so Cancel can restore it', () => {
     assert.ok(
-      /const beforeRerun = this\._sanitizedConfig\(\);/.test(host),
+      /const beforeRerun = (?:this|host)\._sanitizedConfig\(\);/.test(host),
       'the pre-rerun config is the state Cancel returns to — it must be captured, not re-derived',
     );
   });
@@ -74,21 +74,21 @@ suite('Setup Wizard is dismissable after a menu re-run', () => {
 });
 
 suite('"Save & Continue" can never silently do nothing', () => {
-  const host = read(HOST);
+  const host = hostSource();
   const app = read(APP);
   const welcome = read(WELCOME);
 
   test('a failed setting write does not abort the save', () => {
     assert.ok(
-      /for \(const \[settingKey, value\] of writable\) \{/.test(host),
+      /for \(const \[key, value\] of parsed\.entries\) \{/.test(host),
       'the writes are attempted key by key',
     );
     assert.ok(
-      /failures\.push\('"' \+ settingKey \+ '": ' \+ reason\);/.test(host),
+      /saveFailures\.push\(`"\$\{key\}": /.test(host),
       'each failed key is recorded so the error names it',
     );
     assert.ok(
-      /this\.postMessage\(\{ type: 'error', message: 'Failed to save ' \+ first \+ more \}\);/.test(host),
+      /host\.postMessage\(\{ type: 'error', message: `Failed to save \$\{first\}\$\{more\}` \}\);/.test(host),
       'the failure reaches the wizard as a message, not as a rejected promise',
     );
     assert.ok(
