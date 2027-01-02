@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
 import { cn } from './ui/cn';
 import { vscode } from '../vscode';
 import { markStartupAfterPaint } from '../utils/perfMark';
@@ -74,8 +75,36 @@ interface FileSuggestion {
   name: string;
 }
 
+// The mode switch renders as a radiogroup so it is reachable by Tab and
+// changeable with the arrow keys — it used to be four click-only <span>s.
+const MODE_OPTIONS: Array<{ mode: 'inline' | 'plan' | 'act' | 'yolo'; label: string; hint: string }> = [
+  { mode: 'inline', label: 'Chat', hint: 'Chat — answer questions, do not edit files' },
+  { mode: 'plan', label: 'Plan', hint: 'Plan — propose a plan before touching anything' },
+  { mode: 'act', label: 'Act', hint: 'Act — edit files, confirming each action' },
+  { mode: 'yolo', label: 'Yolo', hint: 'YOLO — act without asking for confirmation' },
+];
+
 export function InputBar({ mode, value, onValueChange, onSend, onStop, onClear, onModeSelect, onAddContext, onAttachFiles, loading, canAttachImages = true, attachedFiles = [], onRemoveAttachedFile, microservices = false }: Props) {
   const [showConfirm, setShowConfirm] = useState(false);
+  const modeToggleRef = useRef<HTMLDivElement>(null);
+  const handleModeKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>) => {
+      const delta =
+        e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1
+        : 0;
+      if (!delta) return;
+      e.preventDefault();
+      const idx = MODE_OPTIONS.findIndex(o => o.mode === mode);
+      const next = MODE_OPTIONS[(idx + delta + MODE_OPTIONS.length) % MODE_OPTIONS.length];
+      onModeSelect(next.mode);
+      // Roving tabindex: focus follows the selection.
+      requestAnimationFrame(() => {
+        modeToggleRef.current?.querySelector<HTMLButtonElement>(`[data-mode="${next.mode}"]`)?.focus();
+      });
+    },
+    [mode, onModeSelect]
+  );
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [isFocused, setIsFocused] = useState(false);
 
@@ -747,31 +776,50 @@ export function InputBar({ mode, value, onValueChange, onSend, onStop, onClear, 
             />
           </div>
           <div className="toolbar-right">
-            <span className="mode-toggle" title="Click to change mode">
-              <span className={`mode-option ${mode === 'inline' ? 'mode-active' : ''}`} onClick={() => onModeSelect('inline')}>Chat</span>
-              <span className={`mode-option ${mode === 'plan' ? 'mode-active' : ''}`} onClick={() => onModeSelect('plan')}>Plan</span>
-              <span className={`mode-option ${mode === 'act' ? 'mode-active' : ''}`} onClick={() => onModeSelect('act')}>Act</span>
-              <span className={`mode-option ${mode === 'yolo' ? 'mode-active' : ''}`} onClick={() => onModeSelect('yolo')}>Yolo</span>
-            </span>
+            <div
+              className="mode-toggle"
+              role="radiogroup"
+              aria-label="Agent mode"
+              ref={modeToggleRef}
+            >
+              {MODE_OPTIONS.map(opt => (
+                <button
+                  key={opt.mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === opt.mode}
+                  tabIndex={mode === opt.mode ? 0 : -1}
+                  data-mode={opt.mode}
+                  className={`mode-option ${mode === opt.mode ? 'mode-active' : ''}`}
+                  title={opt.hint}
+                  onClick={() => onModeSelect(opt.mode)}
+                  onKeyDown={handleModeKeyDown}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
 
-      {showConfirm && (
-        <div className="confirm-overlay" onClick={() => setShowConfirm(false)}>
-          <div className="confirm-dialog" onClick={e => e.stopPropagation()}>
-            <p>Clear all chat history?</p>
-            <div className="confirm-dialog-actions">
-              <button className="btn btn-secondary" onClick={() => setShowConfirm(false)}>
-                Cancel
-              </button>
-              <button className="btn btn-danger" onClick={confirmClear}>
-                Clear
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={showConfirm}
+        onClose={() => setShowConfirm(false)}
+        title="Clear all chat history?"
+        actions={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setShowConfirm(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" size="sm" onClick={confirmClear}>
+              Clear
+            </Button>
+          </>
+        }
+      >
+        This removes every message in this chat. It cannot be undone.
+      </Dialog>
     </>
   );
 }

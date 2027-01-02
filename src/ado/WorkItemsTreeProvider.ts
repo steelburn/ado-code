@@ -10,15 +10,18 @@ import { logger } from '../services/logger';
 export type AssignmentState = 'me' | 'other' | 'unassigned';
 
 /**
- * Assignment-coded icons: a blue person = assigned to you, an orange person
- * = assigned to someone else, a grey empty circle = unassigned. The work
- * item TYPE moves into the description ("#123 · Task") and the tooltip keeps
- * type/state/assignee, so the visual cue replaces the type icon without
+ * Assignment-coded icons: a blue check-in-circle = assigned to you, an orange
+ * person = assigned to someone else, a grey empty circle = unassigned. The
+ * work item TYPE moves into the description ("#123 · Task") and the tooltip
+ * keeps type/state/assignee, so the visual cue replaces the type icon without
  * losing any information.
+ *
+ * The glyphs also differ in SHAPE, so the cue never depends on colour alone
+ * (WCAG 1.4.1): 'me' and 'other' used the same 'account' icon.
  */
 const ASSIGNMENT_ICONS: Record<AssignmentState, { icon: string; color?: vscode.ThemeColor }> = {
-  'me': { icon: 'account', color: new vscode.ThemeColor('charts.blue') },
-  'other': { icon: 'account', color: new vscode.ThemeColor('charts.orange') },
+  'me': { icon: 'pass-filled', color: new vscode.ThemeColor('charts.blue') },
+  'other': { icon: 'person', color: new vscode.ThemeColor('charts.orange') },
   'unassigned': { icon: 'circle-outline', color: new vscode.ThemeColor('charts.grey') },
 };
 

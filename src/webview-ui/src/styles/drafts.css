@@ -497,7 +497,6 @@ a.drafts-note:hover { text-decoration: underline; }
   color: var(--vscode-input-foreground, inherit);
   background: var(--vscode-input-background, rgba(255, 255, 255, 0.05));
   border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, #3c3c3c));
-  outline: none;
 }
 
 .drafts-input:focus,

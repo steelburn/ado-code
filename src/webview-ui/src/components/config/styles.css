@@ -219,7 +219,6 @@
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border);
   border-radius: 3px;
-  outline: none;
 }
 
 .config-input:focus,
@@ -369,7 +368,6 @@
   color: var(--vscode-input-foreground);
   background: transparent;
   border: none;
-  outline: none;
   line-height: 1.4;
 }
 

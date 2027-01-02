@@ -3,6 +3,7 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { Tooltip } from './ui/Tooltip';
 import { Badge } from './ui/Badge';
 import { renderMermaidBlocks } from '../utils/mermaidLazy';
+import { announce } from '../utils/announce';
 import type { ToolCallInfo, TraceEntry } from '../types';
 import {
   groupToolActivity,
@@ -343,8 +344,12 @@ const MarkdownWithCodeCopy: React.FC<{ content: string }> = ({ content }) => {
       // Create copy button
       const btn = document.createElement('button');
       btn.className = 'code-copy-btn';
-      btn.textContent = '📋';
+      btn.textContent = 'Copy';
       btn.title = 'Copy to clipboard';
+      btn.setAttribute('aria-label', 'Copy code to clipboard');
+      // The button is opacity:0 until hover — reveal it on keyboard focus too.
+      btn.addEventListener('focus', () => { btn.style.opacity = '1'; });
+      btn.addEventListener('blur', () => { btn.style.opacity = '0'; });
       btn.style.cssText = `
         position: absolute;
         top: 4px;
@@ -364,10 +369,12 @@ const MarkdownWithCodeCopy: React.FC<{ content: string }> = ({ content }) => {
         try {
           await navigator.clipboard.writeText(text);
           btn.textContent = '✓';
-          setTimeout(() => { btn.textContent = '📋'; }, 1500);
+          announce('Code copied to clipboard');
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
         } catch {
           btn.textContent = '✗';
-          setTimeout(() => { btn.textContent = '📋'; }, 1500);
+          announce('Copy failed');
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
         }
       });
 
@@ -656,6 +663,10 @@ export function MessageList({ messages, loading, liveTrace = [], streamText, act
     <div className={`messages-wrap ${densityContainerClass(density)}`}>
     <div
       className="messages-area"
+      role="log"
+      aria-live="polite"
+      aria-relevant="additions text"
+      aria-label="Conversation"
       ref={scrollRef}
       onScroll={handleScroll}
       onWheel={markScrollIntent}

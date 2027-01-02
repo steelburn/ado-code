@@ -250,7 +250,6 @@ code {
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border);
   border-radius: 3px;
-  outline: none;
 }
 
 .form-input:focus,
@@ -308,6 +307,20 @@ code {
   font-size: 0.95em;
 }
 
+/* ── Keyboard focus ──────────────────────────────────────────────────
+   One visible indicator for every interactive element (WCAG 2.4.7 Focus
+   Visible). Rules below must not reset `outline` unless they replace it. */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -319,7 +332,6 @@ code {
   border: none;
   border-radius: 3px;
   cursor: pointer;
-  outline: none;
   transition: opacity 0.15s;
 }
 
@@ -797,6 +809,13 @@ code {
   border-color: var(--vscode-focusBorder) !important;
 }
 
+/* The textarea itself never draws an outline — the container does, so the
+   focus ring is visible without cutting through the rounded composer. */
+.input-container:focus-within {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
 .input-container .input-field {
   width: 100%;
   min-height: 20px;
@@ -808,7 +827,6 @@ code {
   background: transparent;
   border: none;
   border-radius: 2px;
-  outline: none;
   resize: none;
   line-height: var(--vscode-editor-line-height, 1.5);
   overflow-x: hidden;
@@ -913,10 +931,14 @@ code {
 
 .mode-option {
   padding: 2px 10px;
+  font-family: var(--vscode-font-family);
   font-size: 0.7em;
   font-weight: 500;
   color: var(--vscode-input-foreground);
   background: transparent;
+  border: none;
+  cursor: pointer;
+  white-space: nowrap;
   transition: background 0.15s, color 0.15s;
 }
 
@@ -924,9 +946,12 @@ code {
   background: var(--vscode-toolbar-hoverBackground);
 }
 
+/* button-background/-foreground is the pair VS Code guarantees contrast
+   for in every theme — focusBorder (#007fd4 Dark+, #0090f1 Light+) under
+   white text is only ~3.4:1. */
 .mode-active {
-  background: var(--vscode-focusBorder);
-  color: #fff;
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
 }
 
 /* Pill buttons — for task detail actions */
@@ -1058,7 +1083,6 @@ code {
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border);
   border-radius: 3px;
-  outline: none;
 }
 
 /* ── Loading Spinner ───────────────────────────────────────────── */
@@ -1398,36 +1422,6 @@ code {
 }
 
 /* ── Confirm Dialog (inline) ───────────────────────────────────── */
-.confirm-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.3);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-
-.confirm-dialog {
-  background: var(--vscode-editor-background);
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 6px;
-  padding: 16px;
-  max-width: 320px;
-  width: 90%;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-}
-
-.confirm-dialog p {
-  margin-bottom: 12px;
-  font-size: 0.9em;
-}
-
-.confirm-dialog-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-}
 
 /* ── Chat Header ───────────────────────────────────────────────── */
 .chat-header {
@@ -1626,7 +1620,6 @@ code {
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border);
   border-radius: 2px;
-  outline: none;
 }
 
 .session-history-delete {
@@ -1684,7 +1677,6 @@ code {
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border);
   border-radius: 3px;
-  outline: none;
   cursor: pointer;
   /* Long project names truncate instead of widening the header. */
   text-overflow: ellipsis;
@@ -1763,7 +1755,6 @@ code {
   border: none;
   text-align: left;
   cursor: pointer;
-  outline: none;
 }
 
 .kebab-item:hover {
@@ -2236,7 +2227,6 @@ code {
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size);
   cursor: pointer;
-  outline: none;
   transition: background 0.1s;
 }
 
@@ -2287,7 +2277,6 @@ code {
   font-size: var(--vscode-font-size);
   text-align: left;
   cursor: pointer;
-  outline: none;
 }
 
 .session-history-new:hover {
@@ -2333,7 +2322,6 @@ code {
   font-size: var(--vscode-font-size);
   text-align: left;
   cursor: pointer;
-  outline: none;
 }
 
 .session-history-item-btn:hover {
@@ -2362,7 +2350,6 @@ code {
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border);
   border-radius: 3px;
-  outline: none;
 }
 
 .session-history-rename-input:focus {
@@ -2385,7 +2372,6 @@ code {
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
-  outline: none;
 }
 
 .session-history-delete:hover {
@@ -2394,6 +2380,12 @@ code {
 }
 
 .session-history-item:hover .session-history-delete {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.session-history-item:focus-within .session-history-delete {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2575,7 +2567,6 @@ code {
 
 .wizard-input:focus,
 .wizard-select:focus {
-  outline: none;
   border-color: var(--vscode-focusBorder);
 }
 
